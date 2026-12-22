@@ -2,6 +2,8 @@
 
 Text to speech that runs on your own device: phones, laptops and servers. NeuTTS is a family of small speech models from [Neuphonic](https://neuphonic.com), with the code to run them in Python, Swift, Android and C.
 
+https://github.com/user-attachments/assets/f7ad046c-8584-464f-8899-38bb9a985813
+
 [Try it](#try-it) · [What you get](#what-you-get) · [Performance](#performance) · [Choose a runtime](#choose-a-runtime) · [Models](#models) · [Voices](#voices) · [Quick start](#quick-start) · [FAQ](#faq) · [Guides](#guides)
 
 ## Try it
@@ -556,7 +558,6 @@ python -m examples.basic_example_emotions \
 
 To stream it, `pip install "neutts[all]"` (it adds llama.cpp and ONNX Runtime) and run `examples.basic_streaming_example_emotions` with the GGUF files. The [examples guide](https://github.com/neuphonic/neutts/blob/main/examples/README.md#gguf-backbones) has the fastest way to install llama.cpp for your computer.
 
-[Watch the NeuTTS-2E demo](https://github.com/user-attachments/assets/07bf3eaf-2ade-47c4-9d8e-82b583bfbd88)
 
 </details>
 
