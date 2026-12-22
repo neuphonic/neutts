@@ -130,8 +130,11 @@ symbols for each language.
 
 ## Telemetry
 
-NeuTTS sends anonymous usage counts (calls, languages, speed and errors) once a day to guide development; never text or
-audio. Turn it off with `NEUTTS_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment, or for one model with
+NeuTTS sends a daily report of anonymous usage counts to guide development: the NeuTTS version, the platform and
+processor type, the app's identifier (its bundle ID, package name or program name; `python` from Python), and the number
+of calls, languages, speed and errors. It never sends text or audio. In an app, declare this as diagnostics and
+performance data collected by a third-party SDK (for example in Google Play's Data safety form); the Apple framework
+includes its privacy manifest. Turn it off with `NEUTTS_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment, or for one model with
 `neutts_options.telemetry = 0` (Python: `NeuTTSMini(..., telemetry=False)`). Build without it with
 `NEUTTS_TELEMETRY_DEFAULT=-1`: `-DNEUTTS_TELEMETRY_DEFAULT=-1` for CMake, `-Ccmake.define.NEUTTS_TELEMETRY_DEFAULT=-1`
 for a Python wheel, or in the environment of `scripts/build_apple.sh` and `scripts/build_android.sh`.

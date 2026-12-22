@@ -90,9 +90,9 @@ The earlier models, NeuTTS-Air and NeuTTS-Nano, still work: from 2.0.0 they need
 
 ### Get the model
 
-NeuTTS Mini 1 downloads from Hugging Face with your own account. Once per computer:
+Every NeuTTS model downloads from a gated Hugging Face repository with your own account. Once per computer:
 
-1. Accept the terms on the [model's page](https://huggingface.co/neuphonic/neutts-mini-1).
+1. Accept the terms on the model's page: [NeuTTS Mini 1](https://huggingface.co/neuphonic/neutts-mini-1), or for NeuTTS-Air, NeuTTS-Nano and NeuTTS-2E their own page and [NeuCodec's](https://huggingface.co/neuphonic/neucodec).
 2. Log in with `hf auth login`, or set `HF_TOKEN` to a [token](https://huggingface.co/settings/tokens) with read access. In a terminal, Python asks for the token if you skip this step.
 
 For apps and the command line, download the files into a folder:
@@ -104,8 +104,6 @@ runtime/scripts/get_models.sh runtime/models    # --cpu-only leaves out the Neur
 Add `--cloning` if you want to make new voices, and `--japanese` for Japanese.
 
 Python can use that folder too: `NeuTTSMini("runtime/models")`. Never put your token inside an app.
-
-NeuTTS-2E downloads the first time you use it, after you accept the terms on [its page](https://huggingface.co/neuphonic/neutts-2e) and log in in the same way.
 
 ## Voices
 
