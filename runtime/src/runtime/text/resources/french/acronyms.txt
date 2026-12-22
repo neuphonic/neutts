@@ -1,0 +1,2 @@
+RADAR  radar
+LASER  laser
