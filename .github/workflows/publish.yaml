@@ -9,16 +9,25 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-2022]
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # ggml, in runtime/third_party
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v2.22.0
         env:
-          CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-*"
-          CIBW_SKIP: "*-manylinux_i686 *-musllinux_*"
+          CIBW_BUILD: "cp312-*"  # built on 3.12 only: the wheel is py3-none, so it runs on 3.10 and later too
+          CIBW_SKIP: "*-manylinux_i686 *-musllinux_* *-win32"
+          # A wheel without NeuTTS Mini 1's engine fails the build. The usage report's URL, default and fields are
+          # CMakeLists.txt's.
+          CIBW_ENVIRONMENT: SKBUILD_CMAKE_DEFINE="NEUTTS_MINI=ON;NEUTTS_OFFICIAL_BUILD=ON"
+          CIBW_TEST_COMMAND: python -c "from neutts import _runtime; lib, data = _runtime.load(); lib.neutts_options_default(); assert (data / 'zh_g2p.bin').is_file()"
+          # What PyTorch's own Linux wheels need
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
           CIBW_BEFORE_ALL: "pip install cmake"
 
       - uses: actions/upload-artifact@v4
@@ -26,9 +35,25 @@ jobs:
           name: wheels-${{ matrix.os }}
           path: ./wheelhouse/*.whl
 
+  build_sdist:
+    name: Build the source archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Build sdist
+        run: pipx run build --sdist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: ./dist/*.tar.gz
+
   publish:
     name: Publish to PyPI
-    needs: build_wheels
+    needs: [build_wheels, build_sdist]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -39,6 +64,11 @@ jobs:
         with:
           pattern: wheels-*
           merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
           path: dist
 
       - name: Publish to PyPI

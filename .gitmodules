@@ -1,0 +1,4 @@
+[submodule "runtime/third_party/ggml"]
+	path = runtime/third_party/ggml
+	url = https://github.com/ggml-org/ggml.git
+	shallow = true

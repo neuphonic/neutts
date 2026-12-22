@@ -3,7 +3,7 @@
 NeuTTS-Air follows [Llasa](https://github.com/zhenye234/LLaSA_training) in its training and inference setup. In order to finetune a model, you can use the `transformers` library from Hugging Face. We have an [example script](/examples/finetune.py) for finetuning using the [Emilia-YODAS dataset](https://huggingface.co/datasets/neuphonic/emilia-yodas-english-neucodec) that is encoded with [NeuCodec](https://huggingface.co/neuphonic/neucodec).
 
 > [!NOTE]
-> We have an on-going discussion about finetuning [here](https://github.com/neuphonic/neutts-air/issues/7) where some users have reported success with finetuning using the example script.
+> We have an on-going discussion about finetuning [here](https://github.com/neuphonic/neutts/issues/7) where some users have reported success with finetuning using the example script.
 
 # Finetuning on your own dataset
 

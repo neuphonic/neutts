@@ -136,6 +136,9 @@ class NeuTTS:
         seed=None,
     ):
 
+        if "neutts-mini" in backbone_repo.lower():
+            raise ValueError(f"'{backbone_repo}' runs on its own runtime: use NeuTTSMini instead.")
+
         # Consts
         self.sample_rate = 24_000
         self.max_context = 2048

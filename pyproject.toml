@@ -1,34 +1,70 @@
 [build-system]
-requires = ["scikit-build-core>=0.9"]
+requires = ["scikit-build-core>=0.11"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "neutts"
-version = "1.4.1"
+version = "2.0.0"
 authors = [
   { name="neuphonic", email="general@neuphonic.com" },
 ]
 description = "NeuTTS - a package for text-to-speech generation using Neuphonic's TTS models."
 readme = "README.md"
-requires-python = ">=3.10, <3.14"
+requires-python = ">=3.10"
+license = "LicenseRef-NeuTTS-Open-License-1.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "runtime/LICENSE", "runtime/THIRD_PARTY_NOTICES.md", "runtime/licenses/*.txt"]
 dependencies = [
+    "huggingface_hub>=1.0",
+    "numpy>=2.0",
+    "soundfile>=0.13.1",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+
+[project.urls]
+Homepage = "https://neuphonic.com"
+Repository = "https://github.com/neuphonic/neutts"
+Issues = "https://github.com/neuphonic/neutts/issues"
+
+[project.optional-dependencies]
+# NeuTTS (Air and Nano) and NeuTTS2E. NeuTTSMini needs none of these.
+torch = [
+    "espeakng-loader==0.2.4",
     "librosa==0.11.0",
     "neucodec>=0.0.4",
     "numpy>=2.2.6",
     "phonemizer>=3.0.0",
     "resemble-perth==1.0.1",
     "soundfile==0.13.1",
-    "torch>=2.8.0",
+    "torch>=2.8.0,<2.16",  # neucodec uses torch.jit.script, which 2.16 doesn't have
+    "torchao<0.18",  # neucodec's torchtune 0.6.1 doesn't import with 0.18
     "torchaudio>=2.8.0",
     "transformers==5.1.0",
 ]
-
-# Defining optional installations
-[project.optional-dependencies]
-llama = ["llama-cpp-python", "gguf"]
-onnx = ["onnxruntime"]
-all = ["llama-cpp-python", "gguf", "onnxruntime"]
+# The Perth watermark for NeuTTSMini, which resemble-perth needs but doesn't declare
+watermark = [
+    "librosa==0.11.0",
+    "pyyaml",
+    "resemble-perth==1.0.1",
+    "torch>=2.8.0",
+    "torchaudio>=2.8.0",
+]
+llama = ["neutts[torch]", "llama-cpp-python", "gguf"]
+onnx = ["neutts[torch]", "onnxruntime"]
+all = ["neutts[llama,onnx]"]
 
 [tool.scikit-build]
-# Include the espeak-ng-data directory that cmake copies into the package
 wheel.packages = ["neutts", "neuttsair"]
+# One wheel per system for every Python: the libraries inside are loaded with ctypes
+wheel.py-api = "py3"

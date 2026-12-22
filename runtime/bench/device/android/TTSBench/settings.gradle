@@ -1,0 +1,18 @@
+// TTSBench for Android: the device benchmark (../../README.md) as an app plus an instrumentation test that runs it,
+// over adb or on a device cloud. ../../build.sh builds it.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "TTSBench"
+include ":app"

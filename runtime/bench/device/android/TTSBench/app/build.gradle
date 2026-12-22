@@ -1,0 +1,59 @@
+// Built by ../../../build.sh, which passes:
+//   -PttsbenchAssets=DIR  the app's assets: ttsbench-data/ (every engine's models, the voice, the sentences)
+//   -PttsbenchTestAssets=DIR  the test APK's assets: ttsbench-cases.json, the case list (BenchTest reads it from its
+//                         own APK, so a new case list is a new test APK of a few MB, and the app stays the same)
+//   -PttsbenchJni=DIR     arm64-v8a/: libttsbench.so (android/ttsbench.cpp, an executable named like a library so
+//                         Android installs it where an app may run it) and the libraries it loads (android/build.sh)
+//   -PttsbenchAppId=ID    the application id (default ai.neuphonic.tts.bench)
+plugins {
+    id "com.android.application"
+}
+
+def assetsDir = project.findProperty("ttsbenchAssets")
+def testAssetsDir = project.findProperty("ttsbenchTestAssets")
+def jniDir = project.findProperty("ttsbenchJni")
+
+android {
+    namespace "ai.neuphonic.tts.bench"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId project.findProperty("ttsbenchAppId") ?: "ai.neuphonic.tts.bench"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters "arm64-v8a" }
+    }
+
+    sourceSets {
+        main {
+            if (assetsDir) assets.srcDirs = [assetsDir]
+            if (jniDir) jniLibs.srcDirs = [jniDir]
+        }
+        androidTest {
+            if (testAssetsDir) assets.srcDirs = [testAssetsDir]
+        }
+    }
+
+    // The executable must be unpacked to the app's native library folder, the one place an app may run a file from.
+    packaging {
+        jniLibs { useLegacyPackaging true }
+    }
+
+    // Stored, not compressed: the models don't compress, and the test copies them out once per install.
+    androidResources {
+        noCompress += ["gguf", "onnx", "bin", "mtv", "safetensors", "json", "txt"]
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "junit:junit:4.13.2"
+}

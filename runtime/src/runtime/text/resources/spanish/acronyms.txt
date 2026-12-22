@@ -1,0 +1,4 @@
+PSOE  pesoe
+LASER  láser
+RADAR  radar
+ONU  ONU
