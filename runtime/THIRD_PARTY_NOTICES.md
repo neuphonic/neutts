@@ -1,6 +1,6 @@
 # Third-party notices
 
-NeuTTS: Copyright 2025-2026 Neuphonic Limited, under the NeuTTS Open License 1.0 (LICENSE). The parts below keep their own licences.
+NeuTTS: Copyright 2025-2026 Neuphonic Limited, under the NeuTTS Open License 1.1 (LICENSE). The parts below keep their own licences.
 
 NeuTTS includes or links the following. Each keeps its own licence; the full texts are in [licenses/](licenses/).
 

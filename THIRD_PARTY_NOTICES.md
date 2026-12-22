@@ -1,6 +1,6 @@
 # Third-party notices: the neutts Python package
 
-NeuTTS: Copyright 2025-2026 Neuphonic Limited, under the NeuTTS Open License 1.0 ([LICENSE](LICENSE)). The parts below keep their own licences.
+NeuTTS: Copyright 2025-2026 Neuphonic Limited, under the NeuTTS Open License 1.1 ([LICENSE](LICENSE)). The parts below keep their own licences.
 
 NeuTTS Mini 1's runtime, which the package builds and loads, lists its own in
 [runtime/THIRD_PARTY_NOTICES.md](runtime/THIRD_PARTY_NOTICES.md). The package also contains, or downloads:

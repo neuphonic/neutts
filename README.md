@@ -77,7 +77,7 @@ NeuTTS Mini 1 needs a processor with AVX2 on Intel and AMD (from 2013 and 2015).
 | **Voices** | 22 stock voices, or cloned from a recording | 4 speakers, 6 emotions and neutral |
 | **Parameters** | ~37M | ~236M |
 | **Streaming** | Yes | With GGUF |
-| **Licence** | NeuTTS Open License 1.0 | Apache 2.0 |
+| **Licence** | NeuTTS Open License 1.1 | Apache 2.0 |
 
 Parameters are for the speech model, without the part that turns its output into sound.
 
@@ -620,6 +620,6 @@ pytest tests/
 
 Copyright 2025-2026 Neuphonic Limited.
 
-The code, NeuTTS Mini 1 and NeuTTS-Nano are under the [NeuTTS Open License 1.0](https://github.com/neuphonic/neutts/blob/main/LICENSE). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. NeuTTS Mini 1's model files include parts of [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), under Apache 2.0, and its stock voices are made from FLEURS (CC BY 4.0) and Mozilla Common Voice (CC0 1.0) recordings: see [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md) and [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md). The runtime's third-party code is listed in its [notices](https://github.com/neuphonic/neutts/blob/main/runtime/THIRD_PARTY_NOTICES.md), and the Python package's in [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md).
+The code, NeuTTS Mini 1 and NeuTTS-Nano are under the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. NeuTTS Mini 1's model files include parts of [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), under Apache 2.0, and its stock voices are made from FLEURS (CC BY 4.0) and Mozilla Common Voice (CC0 1.0) recordings: see [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md) and [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md). The runtime's third-party code is listed in its [notices](https://github.com/neuphonic/neutts/blob/main/runtime/THIRD_PARTY_NOTICES.md), and the Python package's in [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md).
 
 Please don't use these models to deceive or harm people.
