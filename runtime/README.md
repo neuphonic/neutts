@@ -140,4 +140,4 @@ How Neuphonic handles personal data is set out in its [privacy policy](https://n
 
 ## Licence
 
-[NeuTTS Open License v1.0](LICENSE). Third-party code: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[NeuTTS Open License v1.1](LICENSE). Third-party code: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

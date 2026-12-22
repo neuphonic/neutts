@@ -11,7 +11,7 @@ authors = [
 description = "NeuTTS - a package for text-to-speech generation using Neuphonic's TTS models."
 readme = "README.md"
 requires-python = ">=3.10"
-license = "LicenseRef-NeuTTS-Open-License-1.0"
+license = "LicenseRef-NeuTTS-Open-License-1.1"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "runtime/LICENSE", "runtime/THIRD_PARTY_NOTICES.md", "runtime/licenses/*.txt"]
 dependencies = [
     "huggingface_hub>=1.0",
