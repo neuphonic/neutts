@@ -4,7 +4,7 @@ Text to speech that runs on your own device: phones, laptops and servers. NeuTTS
 
 https://github.com/user-attachments/assets/f76623a7-2425-4bb6-b936-bbc12714220a
 
-**#1 on the [Open TTS Leaderboard](https://huggingface.co/spaces/hf-audio/open_tts_leaderboard?model=neuphonic/neutts-mini-1)** across its nine languages, with built-in voices (2.36% average error rate) and with voice cloning (1.94%), and #1 in English with built-in voices (1.07%).
+**#1 on the [Open TTS Leaderboard](https://huggingface.co/spaces/hf-audio/open_tts_leaderboard?model=neuphonic/neutts-mini-1)** (22 December 2026) across its nine languages, with built-in voices (2.36% average error rate) and with voice cloning (1.94%), and #1 in English with built-in voices (1.07%).
 
 [Try it](#try-it) · [What you get](#what-you-get) · [Performance](#performance) · [Choose a runtime](#choose-a-runtime) · [Models](#models) · [Voices](#voices) · [Quick start](#quick-start) · [FAQ](#faq) · [Guides](#guides)
 
