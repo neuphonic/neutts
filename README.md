@@ -2,7 +2,7 @@
 
 Text to speech that runs on your own device: phones, laptops and servers. NeuTTS is a family of small speech models from [Neuphonic](https://neuphonic.com), with the code to run them in Python, Swift, Android and C.
 
-https://github.com/user-attachments/assets/f7ad046c-8584-464f-8899-38bb9a985813
+[![NeuTTS Mini 1: watch the video](https://raw.githubusercontent.com/neuphonic/neutts/main/assets/neutts-mini-1.png)](https://huggingface.co/neuphonic/neutts-mini-1)
 
 [Try it](#try-it) · [What you get](#what-you-get) · [Performance](#performance) · [Choose a runtime](#choose-a-runtime) · [Models](#models) · [Voices](#voices) · [Quick start](#quick-start) · [FAQ](#faq) · [Guides](#guides)
 
