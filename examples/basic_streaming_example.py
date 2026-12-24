@@ -56,20 +56,17 @@ def main(
     seed,
     temperature,
     top_k,
+    language=None,
 ):
 
-    assert backbone in [
-        "neuphonic/neutts-air-q4-gguf",
-        "neuphonic/neutts-air-q8-gguf",
-        "neuphonic/neutts-nano-q4-gguf",
-        "neuphonic/neutts-nano-q8-gguf",
-        "neuphonic/neutts-nano-french-q4-gguf",
-        "neuphonic/neutts-nano-french-q8-gguf",
-        "neuphonic/neutts-nano-spanish-q4-gguf",
-        "neuphonic/neutts-nano-spanish-q8-gguf",
-        "neuphonic/neutts-nano-german-q4-gguf",
-        "neuphonic/neutts-nano-german-q8-gguf",
-    ], "Must be a GGUF ckpt as streaming is only currently supported by llama-cpp."
+    assert backbone.lower().endswith(
+        "gguf"
+    ), "Must be a GGUF ckpt as streaming is only currently supported by llama-cpp."
+    if not ref_codes_path or not os.path.isfile(ref_codes_path):
+        raise FileNotFoundError(
+            f"No pre-encoded reference at {ref_codes_path!r}: make one with examples.encode_reference"
+        )
+    ref_codes = torch.load(ref_codes_path)
 
     # Initialize NeuTTS with the desired model and codec
     tts = NeuTTS(
@@ -77,22 +74,20 @@ def main(
         backbone_device=device,
         codec_repo=codec,
         codec_device=codec_device,
+        language=language,
         seed=seed,
     )
 
     input_text = _read_if_path(input_text)
     ref_text = _read_if_path(ref_text)
 
-    ref_codes = None
-    if ref_codes_path and os.path.exists(ref_codes_path):
-        ref_codes = torch.load(ref_codes_path)
-
     print(f"Generating audio for input text: {input_text}")
     p = pyaudio.PyAudio()
     stream = p.open(format=pyaudio.paInt16, channels=1, rate=tts.sample_rate, output=True)
 
     audio_queue = queue.Queue()
-    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream))
+    # A daemon thread lets an error in this one end the program
+    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream), daemon=True)
     player.start()
 
     total_audio_samples = 0
@@ -188,7 +183,13 @@ if __name__ == "__main__":
         "--backbone",
         type=str,
         default="neuphonic/neutts-nano-q8-gguf",
-        help="Huggingface repo containing the backbone checkpoint. Must be GGUF.",
+        help="Huggingface repo or local path containing the backbone checkpoint. Must be GGUF.",
+    )
+    parser.add_argument(
+        "--language",
+        type=str,
+        default=None,
+        help="eSpeak language code, e.g. en-us, fr-fr; needed for a local GGUF",
     )
     parser.add_argument(
         "--device",
@@ -238,4 +239,5 @@ if __name__ == "__main__":
         seed=args.seed,
         temperature=args.temperature,
         top_k=args.top_k,
+        language=args.language,
     )

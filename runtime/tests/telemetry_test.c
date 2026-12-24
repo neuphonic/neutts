@@ -153,7 +153,7 @@ int main(int argc, char ** argv) {
         {1, "\"synth_oneshot\":1"},
         {1, "\"synth_stream\":1"},
         {2, "\"arch\":\""},
-        {2, "\"cpu_path\":\""},
+        {2, "\"cpu\":\""},
         {3, "\"threads\":"},
         {3, "\"model\":\""},
         {3, "\"model_quant\":\""},
@@ -161,6 +161,7 @@ int main(int argc, char ** argv) {
         {2, "\"languages\":{\"en\":1,\"fr\":1}"},
         {2, "\"first_audio_ms\":["},
         {2, "\"rtf\":["},
+        {2, "\"total_ms\":["},
         {3, "\"model_open_ms\":["},
         {2, "\"synthesize:UNSUPPORTED_LANGUAGE\":2"},
         {2, "\"voice_open:"},
@@ -183,6 +184,17 @@ int main(int argc, char ** argv) {
     }
     CHECK(!has(json, "Hello") && !has(json, "Bonjour") && !has(json, transcript), "text in the report");
     CHECK(!has(json, "memory_mb"), "the report has a memory field");
+    CHECK(!has(json, "cpu_path"), "the report has cpu_path");
+    if (NEUTTS_TELEMETRY_FIELDS >= 2) {
+        const char * t = strstr(json ? json : "", "\"total_ms\":[");
+        long         sum = 0;
+        for (const char * p = t ? t + 12 : NULL; p && *p && *p != ']'; ++p) sum += *p >= '1' && *p <= '9' ? *p - '0' : 0;
+        CHECK(sum == 1, "total_ms doesn't count the one one-shot call: %ld", sum);
+#if defined(__x86_64__) || defined(_M_X64)
+        CHECK(has(json, "\"cpu\":\"avx2\"") || has(json, "\"cpu\":\"avx-vnni\"") || has(json, "\"cpu\":\"avx512\""),
+              "the cpu field isn't the x86 kernels picked");
+#endif
+    }
     if (NEUTTS_TELEMETRY_FIELDS < 3) {
         CHECK(!has(json, "\"os_version\"") && !has(json, "\"ram_gb\"") && !has(json, "\"device_model\""),
               "level %d reports the device", NEUTTS_TELEMETRY_FIELDS);

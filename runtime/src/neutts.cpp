@@ -3,6 +3,7 @@
 #include "neutts_mini.h"
 #include "data_dir.h"
 #include "telemetry.h"
+#include "written_text.h"
 #include "ggml.h"
 
 #include "normaliser/english/EnglishNormaliser.h"
@@ -185,14 +186,15 @@ struct neutts_model {
                 if (!slot) slot = make_normaliser(iso, british);
                 n = slot.get();
             }
+            const std::string written = neutts_written_text(text, iso);
 #ifdef NEUTTS_HAVE_JAPANESE
             if (iso == "ja") {   // word by word: the engine's units, and their timings
-                for (const std::string & word : normaliser::frontend::JaFrontend().Units(n->Process(text, false))) {
+                for (const std::string & word : normaliser::frontend::JaFrontend().Units(n->Process(written, false))) {
                     *out += (out->empty() ? "" : " ") + word;
                 }
             } else
 #endif
-            *out = n->Process(text, true);
+            *out = n->Process(written, true);
         } catch (const std::exception & e) {
             return fail(NEUTTS_ERR_INTERNAL, std::string("text front-end: ") + e.what());
         }
@@ -237,6 +239,33 @@ struct Listener {
         }
     }
 };
+
+// Text past these lengths is refused before the front-end reads it: it takes far more than one request speaks.
+constexpr size_t MAX_TEXT_CHARS = 2000, MAX_RUN_CHARS = 600;
+
+enum class TooLong { no, text, run };
+
+TooLong too_long(const char * text) {
+    size_t chars = 0, run = 0;
+    for (const unsigned char * p = (const unsigned char *) text; p && *p; ++p) {
+        if ((*p & 0xC0) == 0x80) continue;   // inside a UTF-8 character
+        const bool space = *p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == '\v' || *p == '\f';
+        run = space ? 0 : run + 1;
+        if (run > MAX_RUN_CHARS) return TooLong::run;
+        if (++chars > MAX_TEXT_CHARS) return TooLong::text;
+    }
+    return TooLong::no;
+}
+
+// The engine's message for such a transcript: a long run is one word of many pieces, except in Chinese and Japanese,
+// where the front-end cuts it into words; other long text is many words.
+const char * transcript_too_long(const char * transcript, const char * language) {
+    const TooLong t = too_long(transcript);
+    if (t == TooLong::no) return nullptr;
+    const std::string iso = base_language(language);
+    if (t == TooLong::run && iso != "zh" && iso != "ja") return "the transcript is too long for the recording's length";
+    return "too many words for the recording's length";
+}
 
 // Counts a failed call of a counted model into the usage report.
 neutts_status count_error(bool on, const char * function, neutts_status s) {
@@ -360,14 +389,16 @@ int neutts_supports_language(const neutts_model * model, const char * language) 
 }
 
 static neutts_status voice_open(neutts_model * model, const char * voice_path, const char * transcript,
-                                const char * language, neutts_voice ** out_voice) {
+                                const char * language, neutts_voice ** out_voice, uint32_t * out_warnings) {
+    if (out_warnings) *out_warnings = 0;
     if (!model || !voice_path || !out_voice) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
     *out_voice = nullptr;
+    if (const char * why = transcript_too_long(transcript, language)) return fail(NEUTTS_ERR_INVALID_ARG, why);
     std::string norm;
     if (neutts_status s = model->normalise(transcript, language, &norm)) return s;
     std::unique_ptr<neutts_voice> v(new (std::nothrow) neutts_voice);
     if (!v) return fail(NEUTTS_ERR_OUT_OF_MEMORY, "out of memory");
-    const mtts_status s = mtts_voice_open(model->engine, voice_path, norm.c_str(), &v->voice);
+    const mtts_status s = mtts_voice_open_ex(model->engine, voice_path, norm.c_str(), &v->voice, out_warnings);
     if (s != MTTS_OK) return from_engine(s);
     if (model->counted) v->path = voice_path;
     *out_voice = v.release();
@@ -376,12 +407,19 @@ static neutts_status voice_open(neutts_model * model, const char * voice_path, c
 
 neutts_status neutts_voice_open(neutts_model * model, const char * voice_path, const char * transcript,
                                 const char * language, neutts_voice ** out_voice) {
+    return neutts_voice_open_ex(model, voice_path, transcript, language, out_voice, nullptr);
+}
+
+neutts_status neutts_voice_open_ex(neutts_model * model, const char * voice_path, const char * transcript,
+                                   const char * language, neutts_voice ** out_voice, uint32_t * out_warnings) {
     return count_error(model && model->counted, "voice_open",
-                   voice_open(model, voice_path, transcript, language, out_voice));
+                   voice_open(model, voice_path, transcript, language, out_voice, out_warnings));
 }
 
 static_assert(NEUTTS_VOICE_WARN_SHORT == MTTS_VOICE_SHORT && NEUTTS_VOICE_WARN_LONG == MTTS_VOICE_LONG &&
-                  NEUTTS_VOICE_WARN_EDGE_NOISE == MTTS_VOICE_EDGE_NOISE && NEUTTS_VOICE_WARN_TIMING == MTTS_VOICE_TIMING,
+                  NEUTTS_VOICE_WARN_EDGE_NOISE == MTTS_VOICE_EDGE_NOISE && NEUTTS_VOICE_WARN_TIMING == MTTS_VOICE_TIMING &&
+                  NEUTTS_VOICE_WARN_TRANSCRIPT == MTTS_VOICE_TRANSCRIPT && NEUTTS_VOICE_WARN_NOISY == MTTS_VOICE_NOISY &&
+                  NEUTTS_VOICE_WARN_PHONE == MTTS_VOICE_PHONE && NEUTTS_VOICE_WARN_ECHO == MTTS_VOICE_ECHO,
               "the warnings' bits");
 
 static neutts_status voice_create(neutts_model * model, const char * encoder_path, const float * samples, size_t n_samples,
@@ -389,6 +427,7 @@ static neutts_status voice_create(neutts_model * model, const char * encoder_pat
                                  uint32_t * out_warnings) {
     if (out_warnings) *out_warnings = 0;
     if (!model || !encoder_path || !samples || !out_path) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
+    if (const char * why = transcript_too_long(transcript, language)) return fail(NEUTTS_ERR_INVALID_ARG, why);
     std::string norm;
     if (neutts_status s = model->normalise(transcript, language, &norm)) return s;
     return from_engine(mtts_voice_create_ex(model->engine, encoder_path, samples, n_samples, sample_rate, norm.c_str(),
@@ -422,6 +461,8 @@ static neutts_status speak(neutts_model * model, const neutts_voice * voice, con
                            neutts_word_callback on_word = nullptr) {
     if (!model || !voice) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
     if (out_audio) *out_audio = nullptr;
+    const telemetry::Speaking speaking;
+    if (too_long(text) != TooLong::no) return fail(NEUTTS_ERR_INVALID_ARG, "the text is too long: one request speaks at most 30 s: split it");
     std::string norm;
     if (neutts_status s = model->normalise(text, language, &norm)) return s;
     const std::string iso = base_language(language);
@@ -531,6 +572,8 @@ neutts_status neutts_normalise(const neutts_model * model, const char * text, co
 void neutts_string_free(char * text) { std::free(text); }
 
 int neutts_telemetry_enabled(void) { return telemetry::allowed() ? 1 : 0; }
+
+int neutts_telemetry_busy(void) { return telemetry::speaking() ? 1 : 0; }
 
 void neutts_telemetry_caller_sends(void) { telemetry::caller_sends(); }
 

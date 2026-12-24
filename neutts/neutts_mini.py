@@ -29,6 +29,22 @@ _VOICE_WARNINGS = (
     (2, "A long recording slows every request; 5 to 8 seconds is enough."),
     (4, "There may be a sound just before the first word or after the last; trimming it can help."),
     (8, "Some of this voice's word timings may be off."),
+    (
+        16,
+        "The transcript doesn't seem to match the recording, or the speech is unclear: check that it "
+        "has every word they say, and only those.",
+    ),
+    (32, "The recording is noisy, and the voice will be too: record somewhere quieter."),
+    (
+        64,
+        "The recording has no sound above 4 kHz, like a phone call, and the voice will sound the same: "
+        "use a recording made at 16 kHz or more.",
+    ),
+    (128, "The recording has a lot of echo, and the voice will too: record closer to the microphone."),
+)
+_OTHER_TRANSCRIPT = (
+    "The transcript doesn't match this voice file, so speech may come out wrong: use the transcript and "
+    "language the voice was made with."
 )
 
 
@@ -109,11 +125,12 @@ class NeuTTSMini:
         watermark (bool | None): Marks the audio with Resemble AI's Perth watermark, which
             `pip install "neutts[watermark]"` installs. False: off. True: Perth is required. None:
             when Perth is installed. Any other value raises TypeError.
-        telemetry (bool | None): The daily usage report (runtime/README.md, "Telemetry"): counts
-            of calls and, as built, languages, speed and errors, never the text or the audio. True
-            reports this model's use, False doesn't, None follows the library's build (as built:
-            on). NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1, set before the first model opens, turn it
-            off for all of them.
+        telemetry (bool | None): The usage report (runtime/README.md, "Telemetry"): counts
+            only, never the text or the audio. True: on. False: off. None: the build's default
+            (on). NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1 turns it off for every model.
+        revision (str | None): The branch, tag or commit of the Hugging Face repo to download, such
+            as "main" for the newest files. None: the one this version of the package was released
+            with.
 
     Calls from several threads take turns. One call speaks at most 30 seconds: longer text is
     refused, or its audio stops at the limit with a warning. Don't use a model in a process forked
@@ -134,6 +151,7 @@ class NeuTTSMini:
         neural_engine: str = "background",
         watermark: bool | None = False,
         telemetry: bool | None = None,
+        revision: str | None = None,
     ):
         self.sample_rate = 24_000
         self._model = C.c_void_p()
@@ -149,6 +167,7 @@ class NeuTTSMini:
             raise TypeError(f"watermark must be None, True or False, not {watermark!r}")
         self._lib, data_dir = _runtime.load()
         self._repo = str(backbone_repo)
+        self._revision = revision
         backbone, decoder = self._find_model(str(backbone_repo), neural_engine != "off")
         self._folder = Path(backbone).parent
 
@@ -160,14 +179,18 @@ class NeuTTSMini:
             options.telemetry = int(telemetry)
         options.telemetry = 1 if options.telemetry and _telemetry.start(self._lib) else 0
         print(f"Loading NeuTTS Mini 1 from: {backbone_repo} ...")
-        _runtime.check(
-            self._lib.neutts_model_open(
-                os.fsencode(backbone),
-                os.fsencode(decoder),
-                C.byref(options),
-                C.byref(self._model),
+        try:
+            _runtime.check(
+                self._lib.neutts_model_open(
+                    os.fsencode(backbone),
+                    os.fsencode(decoder),
+                    C.byref(options),
+                    C.byref(self._model),
+                )
             )
-        )
+        finally:
+            if options.telemetry:
+                _telemetry.opened()
         self.language = self._check_language(language)
         self._watermarker = None if watermark is False else _load_watermarker(watermark is True)
 
@@ -269,7 +292,8 @@ class NeuTTSMini:
         if isinstance(audio, (str, os.PathLike)) and str(audio).lower().endswith(".mtv"):
             if save_as is not None:
                 raise ValueError("save_as is for a recording: this voice is in a file already")
-            self._open_added(name, audio, text, language)
+            if self._open_added(name, audio, text, language):
+                warnings.warn(_OTHER_TRANSCRIPT, stacklevel=2)
             return
         samples, sample_rate = _mono(audio)
         encoder = self._find_encoder()
@@ -330,6 +354,7 @@ class NeuTTSMini:
             if self._model:
                 self._lib.neutts_model_close(self._model)
                 self._model = C.c_void_p()
+                _telemetry.keep()
 
     def __del__(self):
         if getattr(self, "_model", None):
@@ -350,7 +375,8 @@ class NeuTTSMini:
         names = (self.BACKBONE_FILE, self.DECODER_FILE)
         folder = repo
         if not os.path.isdir(repo):
-            folder = _hub.download(repo, names, neural_engine and _hub.core_ml_runs_here())
+            core_ml = neural_engine and _hub.core_ml_runs_here()
+            folder = _hub.download(repo, names, core_ml, self._revision)
         paths = [os.path.join(folder, name) for name in names]
         missing = [p for p in paths if not os.path.isfile(p)]
         if missing:
@@ -360,7 +386,7 @@ class NeuTTSMini:
     def _find_encoder(self):
         folder = self._repo
         if not os.path.isdir(folder):
-            folder = _hub.download(folder, (self.ENCODER_FILE,), False)
+            folder = _hub.download(folder, (self.ENCODER_FILE,), False, self._revision)
         path = os.path.join(folder, self.ENCODER_FILE)
         if not os.path.isfile(path):
             raise FileNotFoundError(
@@ -369,20 +395,29 @@ class NeuTTSMini:
         return path
 
     def _open_added(self, name, path, transcript, language):
-        voice = C.c_void_p()
+        """Open the voice file as name. True: the transcript isn't the one it was made with."""
+        voice, found = C.c_void_p(), C.c_uint32()
         with _Turn(self):
             _runtime.check(
-                self._lib.neutts_voice_open(
-                    self._model, os.fsencode(path), transcript, language.encode(), C.byref(voice)
+                self._lib.neutts_voice_open_ex(
+                    self._model,
+                    os.fsencode(path),
+                    transcript,
+                    language.encode(),
+                    C.byref(voice),
+                    C.byref(found),
                 )
             )
             if name in self._open_voices:  # no call holds it: calls take their voice in their turn
                 self._lib.neutts_voice_close(self._open_voices[name])
             self._open_voices[name] = voice
             self._added[name] = language
+        return found.value != 0
 
     def _call_seed(self):
-        seed = self._seed if self._seed is not None else random.randint(0, 2**32)
+        if self._seed is not None:
+            return self._seed
+        seed = random.randint(0, 2**32)
         print(f"Using seed {seed}")
         return seed
 
@@ -463,6 +498,7 @@ class NeuTTSMini:
             return wav, self._words(audio) if with_words else None
         finally:
             lib.neutts_audio_free(audio)
+            _telemetry.called()
 
     def _words(self, audio):
         words = []
@@ -622,6 +658,7 @@ class _Stream:
             tts._stream = None
             tts._lock.release()
             self.end()
+            _telemetry.called()
 
 
 def _mono(audio):

@@ -172,7 +172,7 @@ set_source_files_properties(
 include(cmake/normaliser.cmake)
 
 # the library
-set(NEUTTS_SOURCES src/neutts.cpp src/telemetry.cpp)
+set(NEUTTS_SOURCES src/neutts.cpp src/telemetry.cpp src/written_text.cpp)
 if(APPLE)
     list(APPEND NEUTTS_SOURCES src/telemetry_apple.m)
     set_source_files_properties(src/telemetry_apple.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -200,6 +200,8 @@ if(NEUTTS_OFFICIAL_BUILD)
 endif()
 if(NEUTTS_CPU_TIERS)
     target_compile_definitions(neutts PRIVATE NEUTTS_HAVE_CPU_TIERS)
+elseif(NEUTTS_X86)
+    target_compile_definitions(neutts PRIVATE NEUTTS_X86_KERNELS)   # the usage report names the kernels picked
 endif()
 if(APPLE)
     target_link_libraries(neutts PUBLIC "-framework Foundation" "-framework CoreFoundation")
@@ -250,6 +252,14 @@ if(NEUTTS_TESTS)
     add_executable(neutts-telemetry-test tests/telemetry_test.c)
     target_link_libraries(neutts-telemetry-test PRIVATE neutts)
     target_compile_definitions(neutts-telemetry-test PRIVATE ${NEUTTS_TELEMETRY_DEFINITIONS})
+    if(NOT NEUTTS_SHARED)
+        # telemetry.cpp itself, for the report's size bound on counts no real run reaches
+        add_executable(neutts-telemetry-size-test tests/telemetry_size_test.cpp)
+        target_link_libraries(neutts-telemetry-size-test PRIVATE neutts)
+        target_include_directories(neutts-telemetry-size-test PRIVATE src)
+        get_target_property(neutts_defs neutts COMPILE_DEFINITIONS)
+        target_compile_definitions(neutts-telemetry-size-test PRIVATE ${neutts_defs})
+    endif()
     if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         # An app as far as the Apple layer can tell: its Info.plist is in the binary.
         add_executable(neutts-telemetry-apple-test tests/telemetry_apple_test.m)

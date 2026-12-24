@@ -1,50 +1,75 @@
 from typing import Union, List
 from phonemizer.backend import EspeakBackend
+from phonemizer.backend.espeak.wrapper import EspeakWrapper
 import platform
 import glob
 import os
 
+SUPPORTED_ESPEAK = (1, 52, 0, 1)
 
-def _configure_espeak_library() -> bool:
-    """Configure phonemizer to use the espeak-ng that neutts[torch] installs (espeakng-loader).
 
-    Falls back to system/Homebrew espeak-ng if it is not installed.
-
-    Returns True if espeakng-loader's version was loaded, False if a system fallback was used.
-    """
+def _supported_espeak():
+    """Library and data folder of the espeak-ng that neutts[torch] installs (neutts-espeak-ng), or None."""
     try:
-        import espeakng_loader
-        from phonemizer.backend.espeak.wrapper import EspeakWrapper
-
-        EspeakWrapper.set_library(espeakng_loader.get_library_path())
-        os.environ["ESPEAK_DATA_PATH"] = espeakng_loader.get_data_path()
-        return True
-    except Exception:
-        pass
-
-    # Fallback: search common Homebrew/system paths on macOS
-    if platform.system() == "Darwin":
-        search_paths = [
-            "/opt/homebrew/Cellar/espeak-ng/*/lib/libespeak-ng.*.dylib",
-            "/usr/local/Cellar/espeak-ng/*/lib/libespeak-ng.*.dylib",
-            "/opt/homebrew/Cellar/espeak/*/lib/libespeak.*.dylib",
-            "/usr/local/Cellar/espeak/*/lib/libespeak.*.dylib",
-        ]
-        for pattern in search_paths:
-            matches = glob.glob(pattern)
-            if matches:
-                try:
-                    from phonemizer.backend.espeak.wrapper import EspeakWrapper
-                    EspeakWrapper.set_library(matches[0])
-                except Exception:
-                    pass
-                break
-
-    return False
+        import neutts_espeak_ng
+    except ImportError:
+        return None
+    return neutts_espeak_ng.get_library_path(), neutts_espeak_ng.get_data_path()
 
 
-# Call before using phonemizer. Tracks whether we loaded espeakng-loader's espeak-ng.
-_using_supported_espeak = _configure_espeak_library()
+def _homebrew_library():
+    """First Homebrew espeak-ng (or espeak) library on macOS, or None."""
+    if platform.system() != "Darwin":
+        return None
+    search_paths = [
+        "/opt/homebrew/Cellar/espeak-ng/*/lib/libespeak-ng.*.dylib",
+        "/usr/local/Cellar/espeak-ng/*/lib/libespeak-ng.*.dylib",
+        "/opt/homebrew/Cellar/espeak/*/lib/libespeak.*.dylib",
+        "/usr/local/Cellar/espeak/*/lib/libespeak.*.dylib",
+    ]
+    for pattern in search_paths:
+        matches = glob.glob(pattern)
+        if matches:
+            return matches[0]
+    return None
+
+
+_SUPPORTED = _supported_espeak()
+_using_supported_espeak = _SUPPORTED is not None
+
+
+def _espeak_backend(code: str):
+    """An EspeakBackend for `code` on the supported espeak-ng, and that espeak-ng's version."""
+    # phonemizer reads the library and data folder from process-wide settings that other packages (kokoro-onnx,
+    # misaki) also set, when a backend is built and in its version() class method; EspeakWrapper._ESPEAK_DATA_PATH,
+    # where it exists, overrides ESPEAK_DATA_PATH. So neutts sets them only while it builds its own backend.
+    lib, data = _SUPPORTED or (_homebrew_library(), None)
+    saved_lib, saved_data = EspeakWrapper._ESPEAK_LIBRARY, os.environ.get("ESPEAK_DATA_PATH")
+    has_data_attr = hasattr(EspeakWrapper, "_ESPEAK_DATA_PATH")
+    saved_attr = getattr(EspeakWrapper, "_ESPEAK_DATA_PATH", None)
+    try:
+        if lib:
+            EspeakWrapper.set_library(lib)
+        if data:
+            os.environ["ESPEAK_DATA_PATH"] = data
+            if has_data_attr:
+                EspeakWrapper._ESPEAK_DATA_PATH = data
+        backend = EspeakBackend(
+            language=code,
+            preserve_punctuation=True,
+            with_stress=True,
+            words_mismatch="ignore",
+            language_switch="remove-flags",
+        )
+        return backend, backend.version()
+    finally:
+        EspeakWrapper.set_library(saved_lib)
+        if has_data_attr:
+            EspeakWrapper._ESPEAK_DATA_PATH = saved_attr
+        if saved_data is None:
+            os.environ.pop("ESPEAK_DATA_PATH", None)
+        else:
+            os.environ["ESPEAK_DATA_PATH"] = saved_data
 
 
 class BasePhonemizer:
@@ -56,17 +81,9 @@ class BasePhonemizer:
                 "A language code must be provided either via argument or subclass default"
             )
 
-        self.g2p = EspeakBackend(
-            language=self.code,
-            preserve_punctuation=True,
-            with_stress=True,
-            words_mismatch="ignore",
-            language_switch="remove-flags",
-        )
+        self.g2p, self.espeak_version = _espeak_backend(self.code)
 
-        self.espeak_version = self.g2p.version()  # returns (major, minor, patch)
-
-        if not _using_supported_espeak:
+        if not _using_supported_espeak or tuple(self.espeak_version) != SUPPORTED_ESPEAK:
             version_str = ".".join(str(v) for v in self.espeak_version)
             print(
                 f"\nWARNING: You are using espeak-ng version {version_str}, which is not the "

@@ -171,7 +171,7 @@ constexpr double ATTN_START = 0.122, ATTN_END = 0.099, ATTN_MIN = 0.02;
 }
 
 Spans attention_spans(const Model & m, Generator & gen, const std::string & iso, const std::vector<std::string> & words,
-                      const float * x, int frames, double duration, const std::pair<double, double> * within) {
+                      const float * x, int frames, double duration, const std::pair<double, double> * within, double * match) {
     const int li = m.lang_index(iso);
     if (li < 0) throw std::runtime_error("minitts: language " + iso + " isn't one of the model's");
     if (words.empty() || frames < 1) throw std::runtime_error("minitts: no words or no frames to time");
@@ -184,8 +184,22 @@ Spans attention_spans(const Model & m, Generator & gen, const std::string & iso,
             word.push_back((int) w);
         }
     const std::vector<float> A = gen.text_attention({m.hp.lang0 + li}, text, x, frames, ATTN_HEADS);
+    const std::vector<double> P = word_probs(A, frames, word, (int) words.size());
     std::vector<int> first, last;
-    word_path(word_probs(A, frames, word, (int) words.size()), frames, (int) words.size(), first, last);
+    word_path(P, frames, (int) words.size(), first, last);
+    if (match) {
+        double by_frame = 0, by_word = 0;
+        int timed = 0;
+        for (size_t w = 0; w < words.size(); ++w) {
+            if (first[w] < 0) continue;
+            double s = 0;
+            for (int f = first[w]; f <= last[w]; ++f) s += P[(size_t) f * words.size() + w];
+            by_frame += s;
+            by_word += s / (last[w] - first[w] + 1);
+            timed += last[w] - first[w] + 1;
+        }
+        *match = std::min(by_frame / std::max(timed, 1), by_word / (double) words.size());
+    }
     Spans out;
     double end = 0.0;
     for (size_t w = 0; w < words.size(); ++w) {
@@ -273,6 +287,8 @@ constexpr int SR16 = 16000;
 constexpr double TAIL_S = 0.48, LOUD_DB = -9.0, LOUD_MS = 40.0, EPS = 1e-6;
 constexpr double LONG_S = 2.0, KEEP_S = 0.3, WORD_CAP_S = 1.98, SHORT_WORDS_S = 1.0, PRE_S = 0.16;
 constexpr double MAX_S = 20.0, WARN_SHORT_S = 3.0, WARN_LONG_S = 15.0;
+
+constexpr double MATCH_MIN = 0.45;
 
 constexpr double GAP_CLOSE_S = 0.05;
 const char * const TOO_MANY = "too many words for the recording's length";
@@ -521,7 +537,7 @@ struct Timer {
     bool within;
 
     Spans operator()(const std::vector<float> & y, int sr, const std::vector<std::string> & words,
-                     std::vector<float> * latents = nullptr) const {
+                     std::vector<float> * latents = nullptr, double * match = nullptr) const {
         const int esr = enc.sample_rate();
         const std::vector<float> pcm = resample(y.data(), y.size(), sr, esr);
         if (pcm.empty()) throw Refusal("the recording is silent");
@@ -541,7 +557,7 @@ struct Timer {
         const int frames = (int) (Y.size() / 512);
         std::vector<float> x((size_t) frames * m.hp.xdim);
         gen.x_of_y(Y.data(), frames, x.data());
-        Spans sp = attention_spans(m, gen, iso, words, x.data(), frames, dur, bounded ? &bound : nullptr);
+        Spans sp = attention_spans(m, gen, iso, words, x.data(), frames, dur, bounded ? &bound : nullptr, match);
         if (latents) *latents = std::move(Y);
         return sp;
     }
@@ -622,7 +638,9 @@ MadeVoice prepare(const Timer & time, const std::vector<std::string> & words, co
     }
     const double from = std::max(0.0, s - 0.1), to = std::min((double) y24.size() / esr, e + 0.45);
     const std::vector<float> cut(y24.begin() + (std::ptrdiff_t) (from * esr), y24.begin() + (std::ptrdiff_t) (to * esr));
-    sp = time(cut, esr, words, &v.y);
+    double match = 1;
+    sp = time(cut, esr, words, &v.y, &match);
+    if (match < MATCH_MIN) v.warnings |= VOICE_TRANSCRIPT;
     v.frames = (int) (v.y.size() / 512);
     for (auto & [a, b] : sp) {
         if (std::isnan(a)) throw Refusal(TOO_MANY);
@@ -652,6 +670,96 @@ MadeVoice prepare(const Timer & time, const std::vector<std::string> & words, co
 
 }
 
+namespace {
+
+constexpr size_t FFT_N = 256, FFT_HOP = 160;
+using Spectrum = std::array<double, FFT_N / 2 + 1>;
+
+std::vector<Spectrum> spectra(const std::vector<float> & x) {
+    using C = std::complex<double>;
+    std::array<double, FFT_N> win;
+    std::array<C, FFT_N / 2> tw;
+    double norm = 0;
+    for (size_t i = 0; i < FFT_N; ++i) {
+        win[i] = 0.5 - 0.5 * std::cos(2 * PI * (double) i / FFT_N);
+        norm += win[i] * win[i] * FFT_N;
+    }
+    for (size_t i = 0; i < FFT_N / 2; ++i) tw[i] = std::polar(1.0, -2 * PI * (double) i / FFT_N);
+    std::vector<Spectrum> out(x.size() < FFT_N ? 0 : (x.size() - FFT_N) / FFT_HOP + 1);
+    std::array<C, FFT_N> a;
+    for (size_t f = 0; f < out.size(); ++f) {
+        for (size_t i = 0, r = 0; i < FFT_N; ++i) {
+            a[r] = win[i] * x[f * FFT_HOP + i];
+            size_t bit = FFT_N >> 1;
+            for (; r & bit; bit >>= 1) r ^= bit;
+            r |= bit;
+        }
+        for (size_t len = 2; len <= FFT_N; len *= 2)
+            for (size_t i = 0; i < FFT_N; i += len)
+                for (size_t k = 0; k < len / 2; ++k) {
+                    const C u = a[i + k], v = a[i + k + len / 2] * tw[k * (FFT_N / len)];
+                    a[i + k] = u + v;
+                    a[i + k + len / 2] = u - v;
+                }
+        for (size_t k = 0; k <= FFT_N / 2; ++k) out[f][k] = std::norm(a[k]) / norm;
+    }
+    return out;
+}
+
+uint32_t sound_faults(const float * x, size_t n, int sr) {
+    constexpr double STEADY_DB = 3, NOISY_DB = 18, NOISY_FLAT = 0.1, PHONE_DB = -38;
+    constexpr double ECHO_DB = 11, ECHO_RANGE_DB = 25, DEEP_ECHO_DB = 8;
+    constexpr size_t MIN_FRAMES = 100, DROP = 5;
+    const std::vector<Spectrum> P = spectra(resample(x, n, sr, SR16));
+    const size_t m = P.size();
+    if (m < MIN_FRAMES) return 0;
+    const auto dB = [](double v) { return 10 * std::log10(v + 1e-20); };
+    const auto band = [&](size_t f, double lo, double hi) {
+        double s = 0;
+        for (size_t k = (size_t) (lo / 62.5); k < (size_t) (hi / 62.5); ++k) s += P[f][k];
+        return s;
+    };
+    std::vector<double> all(m), level(m);
+    for (size_t f = 0; f < m; ++f) all[f] = band(f, 125, 7500);
+    for (size_t f = 0; f < m; ++f) level[f] = dB((all[f ? f - 1 : 0] + all[f] + all[std::min(f + 1, m - 1)]) / 3);
+    const double top = percentile(level, 95), range = top - percentile(level, 10);
+    if (top < -90) return 0;
+    if (range < STEADY_DB) throw Refusal("the recording has no speech, only a steady sound");
+    uint32_t faults = 0;
+
+    std::vector<double> flat;
+    double low = 0, high = 0;
+    for (size_t f = 0; f < m; ++f) {
+        low += band(f, 3000, 3812.5) / 13;
+        high += band(f, 4625, 7000) / 38;
+        if (level[f] <= top - 25) continue;
+        double logs = 0, sum = 0;
+        for (size_t k = 2; k < 120; ++k) {
+            logs += std::log(P[f][k] + 1e-20);
+            sum += P[f][k] + 1e-20;
+        }
+        flat.push_back(std::exp(logs / 118) / (sum / 118));
+    }
+    const bool hiss = percentile(flat, 50) > NOISY_FLAT;
+    if (range < NOISY_DB && hiss) faults |= VOICE_NOISY;
+    if (dB(high) - dB(low) < PHONE_DB) faults |= VOICE_PHONE;
+
+    double drop = 0;
+    for (double lo = 250; lo < 4000; lo *= 2) {
+        std::vector<double> l(m), falls;
+        for (size_t f = 0; f < m; ++f) l[f] = dB(band(f, lo, 2 * lo));
+        const double loud = percentile(l, 95) - 15;
+        for (size_t f = 0; f + DROP < m; ++f)
+            if (l[f] > loud) falls.push_back(l[f] - l[f + DROP]);
+        if (falls.empty()) return faults;
+        drop += percentile(falls, 97) / 4;
+    }
+    if (!hiss && drop < (range > ECHO_RANGE_DB ? ECHO_DB : DEEP_ECHO_DB)) faults |= VOICE_ECHO;
+    return faults;
+}
+
+}
+
 MadeVoice make_voice(const Model & m, Generator & gen, const VoiceEncoder & enc, std::mutex & mu,
                      const std::string & iso, const std::vector<std::string> & words, const float * x, size_t n, int sr) {
 
@@ -663,12 +771,15 @@ MadeVoice make_voice(const Model & m, Generator & gen, const VoiceEncoder & enc,
     const std::vector<float> lv = to_rms(std::vector<float>(x, x + n));
     double s = 0, e = 0;
     const double speech = find_speech(lv.data(), lv.size(), sr, &s, &e) ? e - s : 0.0;
+    const uint32_t faults = sound_faults(x, n, sr);
     std::string limit;
     MadeVoice v = prepare(Timer{m, gen, enc, mu, iso, false}, words, x, n, sr, speech, &limit);
-    if (limit.empty()) return v;
-    limit.clear();
-    v = prepare(Timer{m, gen, enc, mu, iso, true}, words, x, n, sr, speech, &limit);
-    if (!limit.empty()) throw Refusal(limit);
+    if (!limit.empty()) {
+        limit.clear();
+        v = prepare(Timer{m, gen, enc, mu, iso, true}, words, x, n, sr, speech, &limit);
+        if (!limit.empty()) throw Refusal(limit);
+    }
+    v.warnings |= faults;
     return v;
 }
 

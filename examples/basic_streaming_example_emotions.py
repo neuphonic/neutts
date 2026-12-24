@@ -39,7 +39,8 @@ def main(
     stream = p.open(format=pyaudio.paInt16, channels=1, rate=tts.sample_rate, output=True)
 
     audio_queue = queue.Queue()
-    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream))
+    # A daemon thread lets an error in this one end the program
+    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream), daemon=True)
     player.start()
 
     for chunk in tts.infer_stream(

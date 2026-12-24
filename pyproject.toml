@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "neutts"
-version = "2.0.0"
+version = "2.0.1"
 authors = [
   { name="neuphonic", email="general@neuphonic.com" },
 ]
@@ -40,9 +40,9 @@ Issues = "https://github.com/neuphonic/neutts/issues"
 [project.optional-dependencies]
 # NeuTTS (Air and Nano) and NeuTTS2E. NeuTTSMini needs none of these.
 torch = [
-    "espeakng-loader==0.2.4",
     "librosa==0.11.0",
     "neucodec>=0.0.4",
+    "neutts-espeak-ng==1.52.0.1",
     "numpy>=2.2.6",
     "phonemizer>=3.0.0",
     "resemble-perth==1.0.1",
@@ -50,7 +50,8 @@ torch = [
     "torch>=2.8.0,<2.16",  # neucodec uses torch.jit.script, which 2.16 doesn't have
     "torchao<0.18",  # neucodec's torchtune 0.6.1 doesn't import with 0.18
     "torchaudio>=2.8.0",
-    "transformers==5.1.0",
+    "transformers==5.27.1; python_version >= '3.11'",
+    "transformers==5.20.2; python_version < '3.11'",  # the newest for Python 3.10
 ]
 # The Perth watermark for NeuTTSMini, which resemble-perth needs but doesn't declare
 watermark = [
@@ -63,8 +64,19 @@ watermark = [
 llama = ["neutts[torch]", "llama-cpp-python", "gguf"]
 onnx = ["neutts[torch]", "onnxruntime"]
 all = ["neutts[llama,onnx]"]
+# For examples/finetune.py
+finetune = [
+    "neutts[torch]",
+    "accelerate>=1.1.0",
+    "datasets",
+    "fire",
+    "loguru",
+    "omegaconf",
+]
 
 [tool.scikit-build]
 wheel.packages = ["neutts", "neuttsair"]
 # One wheel per system for every Python: the libraries inside are loaded with ctypes
 wheel.py-api = "py3"
+# packaging/ holds other packages (neutts-espeak-ng), not part of neutts
+sdist.exclude = ["packaging/"]

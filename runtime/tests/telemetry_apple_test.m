@@ -1,8 +1,9 @@
 // telemetry_apple_test.m - the Apple layer (src/telemetry_apple.m) end to end on a Mac. This test is an app as far as
-// the layer can tell (its Info.plist is linked in: tests/telemetry_test_info.plist). It opts in, speaks, quits, and
-// finds the day's counts in its caches, with the app's own fields added when the build reports every field. It also
-// leaves a finished day's file there and checks that the layer sends it and removes it (run a server at
-// NEUTTS_TELEMETRY_URL first). In builds without a URL or without reporting it checks that nothing is written.
+// the layer can tell (its Info.plist is linked in: tests/telemetry_test_info.plist). It opts in, speaks, quits within
+// 10 minutes of a send, and finds the day's counts in its caches, with the app's own fields added when the build
+// reports every field. It also leaves a finished day's file there and checks that the layer sends both and removes them
+// (run a server at NEUTTS_TELEMETRY_URL first). In builds without a URL or without reporting, and with
+// NEUTTS_TELEMETRY=0, it checks that nothing is written.
 // With --caller-sends it checks the Python package's way instead: after neutts_telemetry_caller_sends() the layer
 // never starts, and the counts are left for the caller.
 //
@@ -88,15 +89,33 @@ int main(int argc, char ** argv) {
             return failures ? 1 : 0;
         }
 
-        // Quitting keeps what is left: the counts end up in today's file either way.
+        CHECK(![NSFileManager.defaultManager fileExistsAtPath:dir], "opening a model or speaking wrote %s",
+              dir.UTF8String);
+        const BOOL reports = *NEUTTS_TELEMETRY_URL && neutts_telemetry_enabled();
+        NSString * last    = [dir stringByAppendingPathComponent:@"last-send"];
+        if (reports) {  // a send just now: quitting keeps the counts
+            [NSFileManager.defaultManager createDirectoryAtPath:dir
+                                    withIntermediateDirectories:YES
+                                                     attributes:nil
+                                                          error:NULL];
+            [[NSString stringWithFormat:@"%.0f", NSDate.date.timeIntervalSince1970] writeToFile:last
+                                                                                     atomically:YES
+                                                                                       encoding:NSUTF8StringEncoding
+                                                                                          error:NULL];
+        }
+        NSDate * start = [NSDate date];
         [NSNotificationCenter.defaultCenter postNotificationName:@"NSApplicationWillTerminateNotification" object:nil];
-        if (!*NEUTTS_TELEMETRY_URL || NEUTTS_TELEMETRY_DEFAULT < 0) {
-            CHECK(![NSFileManager.defaultManager fileExistsAtPath:dir], "%s exists in a build that doesn't report",
+        CHECK(-start.timeIntervalSinceNow < 0.5, "quitting waited %.3f s", -start.timeIntervalSinceNow);
+        if (!reports) {
+            CHECK(![NSFileManager.defaultManager fileExistsAtPath:dir], "%s exists with reporting off",
                   dir.UTF8String);
             fprintf(stderr, "telemetry_apple_test: %s\n", failures ? "FAILED" : "ok");
             return failures ? 1 : 0;
         }
-        NSString *     today = [dir stringByAppendingPathComponent:[utc_day(0) stringByAppendingPathExtension:@"json"]];
+        NSString * (^counts)(NSTimeInterval) = ^(NSTimeInterval from_now) {
+            return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"counts-%@.json", utc_day(from_now)]];
+        };
+        NSString *     today = counts(0);
         NSData *       data  = [NSData dataWithContentsOfFile:today];
         NSDictionary * day   = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
         CHECK([day isKindOfClass:NSDictionary.class], "no day file at %s", today.UTF8String);
@@ -116,16 +135,19 @@ int main(int argc, char ** argv) {
         printf("%s\n", data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String : "");
 
         {
-            // A finished day is sent when the app leaves the foreground, then removed.
-            NSString * yesterday =
-                [dir stringByAppendingPathComponent:[utc_day(-86400) stringByAppendingPathExtension:@"json"]];
+            // A finished day and today's part are sent when the app leaves the foreground, then removed.
+            NSString * yesterday = counts(-86400);
             [data writeToFile:yesterday atomically:YES];
+            [NSFileManager.defaultManager removeItemAtPath:last error:NULL];
             [NSNotificationCenter.defaultCenter postNotificationName:@"NSApplicationDidResignActiveNotification"
                                                               object:nil];
-            for (int i = 0; i < 100 && [NSFileManager.defaultManager fileExistsAtPath:yesterday]; ++i) usleep(100000);
-            CHECK(![NSFileManager.defaultManager fileExistsAtPath:yesterday], "the finished day wasn't sent to %s",
-                  NEUTTS_TELEMETRY_URL);
-            CHECK([NSFileManager.defaultManager fileExistsAtPath:today], "today's file was sent before the day ended");
+            NSArray * (^waiting)(void) = ^{
+                return [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL]
+                    filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"self ENDSWITH '.json'"]];
+            };
+            for (int i = 0; i < 100 && waiting().count > 0; ++i) usleep(100000);
+            CHECK(waiting().count == 0, "not sent to %s: %s", NEUTTS_TELEMETRY_URL, waiting().description.UTF8String);
+            CHECK([NSFileManager.defaultManager fileExistsAtPath:last], "the send left no %s", last.UTF8String);
         }
         [NSFileManager.defaultManager removeItemAtPath:[caches stringByAppendingPathComponent:bundle] error:NULL];
         fprintf(stderr, "telemetry_apple_test: %s\n", failures ? "FAILED" : "ok");

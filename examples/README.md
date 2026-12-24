@@ -1,5 +1,9 @@
 # Examples
 
+The models download from Hugging Face the first time they run. Accept the terms on each model's page (for NeuTTS-Air,
+NeuTTS-Nano and NeuTTS-2E, also on [NeuCodec's](https://huggingface.co/neuphonic/neucodec)), then log in with
+`hf auth login` or set `HF_TOKEN` to a [token](https://huggingface.co/settings/tokens) with read access.
+
 ### NeuTTS Mini 1
 
 ```bash
@@ -62,7 +66,7 @@ Note that `basic_streaming_example.py` requires a pre-encoded reference. `basic_
 To take advantage of encoding references ahead of time, we have compiled the codec decoder into an [onnx graph](https://huggingface.co/neuphonic/neucodec-onnx-decoder) that enables inferencing NeuTTS without loading the encoder.
 This helps in resource-constrained environments.
 
-To test the decoder, make sure you have installed ```onnxruntime``` and run the following:
+To test the decoder, `pip install "neutts[all]"` and run the following:
 
 ```bash
 python -m examples.basic_example \
@@ -77,7 +81,7 @@ Since the onnx codec is decoder-only, this requires the pre-encoded reference (e
 
 ### Streaming Support
 
-To stream the model output in chunks, try out the `basic_streaming_example.py` example. Streaming uses the GGUF backbones. Ensure you have `llama-cpp-python`, `onnxruntime` and `pyaudio` installed to run this example. `pyaudio` needs the PortAudio library on macOS and Linux:
+To stream the model output in chunks, try out the `basic_streaming_example.py` example. Streaming uses the GGUF backbones. Install `neutts[all]` and `pyaudio` to run this example. `pyaudio` needs the PortAudio library on macOS and Linux:
 
 ```bash
 # macOS
@@ -97,6 +101,8 @@ python -m examples.basic_streaming_example \
   --ref_text samples/jo.txt \
   --backbone neuphonic/neutts-nano-q4-gguf
 ```
+
+With a GGUF file of your own, also pass `--language` with its eSpeak language code, such as `en-us`.
 
 ### Emotional TTS (NeuTTS-2E)
 

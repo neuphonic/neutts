@@ -34,6 +34,15 @@ void word_timings_read();
 void voice_created();  // a voice cloned from a recording (neutts_voice_create)
 void error(const char * function, neutts_status status);
 
+// While one exists, this process is generating speech: the platform layers wait (neutts_telemetry_busy).
+struct Speaking {
+    Speaking();
+    ~Speaking();
+    Speaking(const Speaking &)             = delete;
+    Speaking & operator=(const Speaking &) = delete;
+};
+bool speaking();
+
 // The counts since the last call as one JSON object (ASCII only), then cleared; "" when nothing was counted.
 std::string take_report();
 

@@ -26,6 +26,8 @@ class NeuTTS2E(NeuTTS):
         codec_repo="neuphonic/neucodec",
         codec_device="cpu",
         seed=None,
+        backbone_revision=None,
+        codec_revision=None,
     ):
         super().__init__(
             backbone_repo=backbone_repo,
@@ -33,6 +35,8 @@ class NeuTTS2E(NeuTTS):
             codec_repo=codec_repo,
             codec_device=codec_device,
             seed=seed,
+            backbone_revision=backbone_revision,
+            codec_revision=codec_revision,
         )
         if self._supported_emotions is None:
             self._supported_emotions = list(self.EMOTIONS)

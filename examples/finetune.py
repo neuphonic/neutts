@@ -1,9 +1,9 @@
 import warnings
 
+import math
 import re
 import os
 import torch
-import phonemizer
 
 from fire import Fire
 from omegaconf import OmegaConf
@@ -15,8 +15,11 @@ from transformers import (
     TrainingArguments,
     default_data_collator,
 )
+from transformers.utils import is_torch_bf16_gpu_available
 from loguru import logger as LOGGER
-from datasets import load_dataset
+from datasets import Dataset, load_dataset
+
+from neutts.phonemizers import BasePhonemizer
 
 warnings.filterwarnings("ignore")
 
@@ -99,6 +102,16 @@ def preprocess_sample(sample, tokenizer, max_len, g2p):
     }
 
 
+def load_samples(num_samples):
+    # streaming downloads only the part of the dataset that holds these rows
+    stream = load_dataset(
+        "neuphonic/emilia-yodas-english-neucodec",
+        split="train",
+        streaming=True,
+    )
+    return Dataset.from_list(list(stream.take(num_samples)))
+
+
 def main(config_fpath: str):
 
     # load config
@@ -111,15 +124,10 @@ def main(config_fpath: str):
 
     print(f"Loading checkpoint from {restore_from}")
     tokenizer = AutoTokenizer.from_pretrained(restore_from)
-    model = AutoModelForCausalLM.from_pretrained(restore_from, torch_dtype="auto")
+    model = AutoModelForCausalLM.from_pretrained(restore_from, dtype="auto")
 
-    g2p = phonemizer.backend.EspeakBackend(
-        language="en-us",
-        preserve_punctuation=True,
-        with_stress=True,
-        words_mismatch="ignore",
-        language_switch="remove-flags",
-    )
+    # the phonemizer that NeuTTS uses for inference, with the espeak-ng that neutts installs
+    g2p = BasePhonemizer("en-us")
     partial_preprocess = partial(
         preprocess_sample,
         tokenizer=tokenizer,
@@ -127,10 +135,7 @@ def main(config_fpath: str):
         g2p=g2p,
     )
 
-    emilia_dataset = load_dataset(
-        "neuphonic/emilia-yodas-english-neucodec",
-        split="train[:2000]",
-    )
+    emilia_dataset = load_samples(config.get("num_samples", 2000))
     emilia_dataset = emilia_dataset.filter(data_filter).map(
         partial_preprocess, remove_columns=["text", "codes"]
     )
@@ -140,22 +145,22 @@ def main(config_fpath: str):
         do_train=True,
         learning_rate=config.lr,
         max_steps=config.max_steps,
-        bf16=True,
+        bf16=is_torch_bf16_gpu_available(),
         per_device_train_batch_size=config.per_device_train_batch_size,
-        warmup_ratio=config.warmup_ratio,
+        warmup_steps=math.ceil(config.warmup_ratio * config.max_steps),
         save_steps=config.save_steps,
         logging_steps=config.logging_steps,
         save_strategy="steps",
         ignore_data_skip=True,
         dataloader_drop_last=True,
         remove_unused_columns=False,
-        torch_compile=True,
-        dataloader_num_workers=64,
+        torch_compile=config.get("torch_compile", False),
+        dataloader_num_workers=config.get("dataloader_num_workers", 0),
     )
 
     trainer = Trainer(
         model=model,
-        tokenizer=tokenizer,
+        processing_class=tokenizer,
         args=training_args,
         train_dataset=emilia_dataset,
         data_collator=default_data_collator,
