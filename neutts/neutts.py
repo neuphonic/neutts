@@ -297,6 +297,10 @@ class NeuTTS:
     def _load_codec(self, codec_repo, codec_device, revision=None):
 
         print(f"Loading codec from: {codec_repo} on {codec_device} ...")
+        if os.path.isdir(codec_repo):
+            self._load_local_codec(codec_repo, codec_device)
+            return
+
         revision = _hub.pinned(codec_repo, revision)
 
         if "onnx" in codec_repo:
@@ -322,7 +326,8 @@ class NeuTTS:
                 raise ValueError(
                     "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
                     " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
-                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder."
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder"
+                    " or a codec's folder."
                 )
             self._is_onnx_codec = True
             return
@@ -338,8 +343,31 @@ class NeuTTS:
                 raise ValueError(
                     "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
                     " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
-                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder."
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder"
+                    " or a codec's folder."
                 )
+
+    def _load_local_codec(self, folder, codec_device):
+        """Load a codec from the folder its Hugging Face repo was downloaded to."""
+        onnx_path = os.path.join(folder, "model.onnx")
+        if os.path.isfile(onnx_path):
+            self._load_codec(onnx_path, codec_device)
+            return
+
+        weights_path = os.path.join(folder, "pytorch_model.bin")
+        if not os.path.isfile(weights_path):
+            raise ValueError(
+                f"No codec in '{folder}': it must hold model.onnx or pytorch_model.bin."
+            )
+
+        # neucodec's from_pretrained only takes repo names, so load the weights as it does
+        device = _torch_device(codec_device, "codec_device")
+        weights = torch.load(weights_path, map_location="cpu", weights_only=True)
+        # A cached snapshot's folder is named by commit: tell the codecs apart by their layers
+        codec_class = DistillNeuCodec if "fc_sq_prior.weight" in weights else NeuCodec
+        self.codec = codec_class(self.sample_rate, self.hop_length)
+        self.codec.load_state_dict(weights, strict=False)
+        self.codec.eval().to(device)
 
     def infer(
         self,

@@ -222,6 +222,54 @@ def test_onnx_codec_requires_cpu(tmp_path):
         )
 
 
+class _TinyCodec(torch.nn.Module):
+    def __init__(self, sample_rate, hop_length):
+        super().__init__()
+        self.fc_post_a = torch.nn.Linear(2, 2)
+
+
+class _TinyDistillCodec(_TinyCodec):
+    def __init__(self, sample_rate, hop_length):
+        super().__init__(sample_rate, hop_length)
+        self.fc_sq_prior = torch.nn.Linear(2, 2)
+
+
+def _load_codec(codec_repo, codec_device="cpu"):
+    tts = NeuTTS.__new__(NeuTTS)
+    tts.sample_rate, tts.hop_length, tts._is_onnx_codec = 24_000, 480, False
+    tts._load_codec(str(codec_repo), codec_device)
+    return tts
+
+
+@pytest.mark.parametrize("codec_class", [_TinyCodec, _TinyDistillCodec])
+def test_torch_codec_loads_from_a_folder(monkeypatch, tmp_path, codec_class):
+    monkeypatch.setattr(neutts_module, "NeuCodec", _TinyCodec)
+    monkeypatch.setattr(neutts_module, "DistillNeuCodec", _TinyDistillCodec)
+    weights = codec_class(24_000, 480).state_dict()
+    torch.save(weights, tmp_path / "pytorch_model.bin")
+
+    tts = _load_codec(tmp_path)
+    assert type(tts.codec) is codec_class
+    assert not tts.codec.training and not tts._is_onnx_codec
+    loaded = tts.codec.state_dict()
+    assert all(torch.equal(loaded[name], weights[name]) for name in weights)
+
+
+def test_onnx_codec_loads_from_a_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr("neucodec.NeuCodecOnnxDecoder", lambda path: path)
+    (tmp_path / "model.onnx").touch()
+
+    tts = _load_codec(tmp_path)
+    assert tts.codec == str(tmp_path / "model.onnx") and tts._is_onnx_codec
+    with pytest.raises(ValueError, match="only currently run on CPU"):
+        _load_codec(tmp_path, "mps")
+
+
+def test_folder_without_a_codec_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="must hold model.onnx or pytorch_model.bin"):
+        _load_codec(tmp_path)
+
+
 def test_mini_loads_perth_after_an_older_model_did():
     from neutts import neutts, neutts_mini
 
