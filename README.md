@@ -22,7 +22,7 @@ tts = NeuTTSMini()
 sf.write("hello.wav", tts.infer("Hello from my own computer."), tts.sample_rate)
 ```
 
-This is the small install. It needs three libraries (`numpy`, `soundfile` and `huggingface_hub`), about 130 MB on Linux, and runs NeuTTS Mini 1 without PyTorch or a GPU.
+This is the small install, for Python 3.10 or newer. It needs three libraries (`numpy`, `soundfile` and `huggingface_hub`), about 130 MB on Linux, and runs NeuTTS Mini 1 without PyTorch or a GPU.
 
 The first run asks for your Hugging Face token and downloads the model: see [Get the model](#get-the-model).
 
@@ -52,13 +52,13 @@ The first run asks for your Hugging Face token and downloads the model: see [Get
 
 Medians over 43 Android phones in December 2026, NeuTTS Mini 1 at its default threads and Phonon 40M at two threads, as their makers recommend, and Kokoro-82M at two threads. Five short English sentences each.
 
-Measured with an earlier 16M audio decoder; the released 10M decoder is smaller and measured as fast or faster.
+Measured with an earlier 16M audio decoder; the released 10.7M decoder is smaller and measured as fast or faster.
 
 ## Choose a runtime
 
 | You want to… | Use | Models | Works on |
 |---|---|---|---|
-| [Add speech to a Python script or server](#python) | Python, `NeuTTSMini` | Mini 1 | macOS 13+ on Apple silicon, Linux x86-64 and ARM64, 64-bit Windows |
+| [Add speech to a Python script or server](#python) | Python, `NeuTTSMini` | Mini 1 | macOS 13+ on Apple silicon, Linux x86-64 and ARM64 (glibc 2.28+), 64-bit Windows |
 | [Make a speech file from the terminal](#command-line) | The `neutts` tool, built from source | Mini 1 | macOS, Linux, Windows |
 | [Add speech to an iPhone or Mac app](#iphone-and-mac-apps) | Swift package, built from source | Mini 1 | iOS 16+, macOS 13+ on Apple silicon |
 | [Add speech to an Android app](#android) | Android library (AAR), built from source | Mini 1 | Android 7+, 64-bit ARM |
@@ -86,7 +86,7 @@ Parameters are for the speech model, without the part that turns its output into
 | NeuTTS Mini 1 | [Model](https://huggingface.co/neuphonic/neutts-mini-1) |
 | NeuTTS-2E | [Model](https://huggingface.co/neuphonic/neutts-2e) · [Q8 GGUF](https://huggingface.co/neuphonic/neutts-2e-q8-gguf) · [Q4 GGUF](https://huggingface.co/neuphonic/neutts-2e-q4-gguf) · [Demo](https://huggingface.co/spaces/neuphonic/neutts-2e) |
 
-The earlier models, NeuTTS-Air and NeuTTS-Nano, still work: from 2.0.0 they need `pip install "neutts[torch]"`, and code written for 1.4.1 stays the same. See the [examples](https://github.com/neuphonic/neutts/blob/main/examples/README.md).
+The earlier models, NeuTTS-Air and NeuTTS-Nano, still work: from 2.0.0 they need `pip install "neutts[torch]"`, and code written for 1.4.1 runs without changes. See the [examples](https://github.com/neuphonic/neutts/blob/main/examples/README.md).
 
 ### Get the model
 
@@ -176,9 +176,11 @@ for chunk, words in tts.infer_stream_with_words("Follow along with me."):
 wav = tts.infer("Das kostet 5 Euro.", language="de")
 ```
 
+Options when you open the model, as in `NeuTTSMini(seed=0)`:
+
 | Option | What it does |
 |---|---|
-| `language="en-GB"` | Reads numbers, dates and times the British way. The voice's accent stays the same. |
+| `language="en-GB"` | Reads numbers, dates and times the British way. The voice's accent stays the same. A call can also take `language`, as in the last example. |
 | `seed=0` | Uses the same random seed for every call. |
 | `n_threads=4` | Sets the number of threads. By default it picks a good number for the computer. |
 | `neural_engine="off"` | On a Mac, uses the processor only and skips the extra download. |
@@ -192,7 +194,7 @@ On a Mac with an M2 or newer, part of the model runs on the Neural Engine (macOS
 <details>
 <summary>Make a speech file from the terminal</summary>
 
-The tool is built from source. You need CMake 3.20 or newer and a C++20 compiler. From a clone of this repository (`git clone --recurse-submodules`):
+The tool is built from source. You need CMake 3.20 or newer and a C++20 compiler (on Linux, GCC 11 or newer, or clang 16 or newer). From a clone of this repository (`git clone --recurse-submodules`):
 
 ```sh
 cd runtime
@@ -299,11 +301,12 @@ The app can also download the model the first time it runs, instead of carrying 
 
 The library has a C API, and the two files below connect it to Kotlin.
 
-1. Build the library with the Android NDK (r28 or newer) and download the model. From a clone of this repository (`git clone --recurse-submodules`):
+1. Build the library and download the model. The build needs the Android NDK (r28 or newer), an Android SDK with a platform, a JDK, CMake 3.20 or newer, clang, `make`, `curl`, `zip`, `unzip` and `python3`. From a clone of this repository (`git clone --recurse-submodules`):
 
    ```sh
    cd runtime
    export ANDROID_NDK=/path/to/ndk
+   export ANDROID_HOME=/path/to/sdk
    scripts/build_android.sh
    scripts/get_models.sh --cpu-only models
    ```
@@ -558,6 +561,7 @@ python -m examples.basic_example_emotions \
 
 To stream it, `pip install "neutts[all]"` (it adds llama.cpp and ONNX Runtime) and run `examples.basic_streaming_example_emotions` with the GGUF files. The [examples guide](https://github.com/neuphonic/neutts/blob/main/examples/README.md#gguf-backbones) has the fastest way to install llama.cpp for your computer.
 
+[Watch the NeuTTS-2E demo](https://github.com/user-attachments/assets/07bf3eaf-2ade-47c4-9d8e-82b583bfbd88)
 
 </details>
 
@@ -579,7 +583,7 @@ To stream it, `pip install "neutts[all]"` (it adds llama.cpp and ONNX Runtime) a
 
 ## Building from source
 
-`pip install .` builds NeuTTS Mini 1's engine, so it needs git and a C++20 compiler (on Linux, GCC 11 or newer). pip fetches CMake by itself.
+`pip install .` builds NeuTTS Mini 1's engine, so it needs git and a C++20 compiler (on Linux, GCC 11 or newer, or clang 16 or newer). pip fetches CMake by itself.
 
 | System | Install first |
 |---|---|
@@ -604,9 +608,11 @@ Something not working? [Open an issue](https://github.com/neuphonic/neutts/issue
 
 ## Working on NeuTTS
 
+PyAudio needs PortAudio first: `brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Ubuntu or Debian.
+
 ```sh
 pip install -r requirements-dev.txt
-pip install -e ".[torch]"
+pip install -e ".[all]"
 pre-commit install
 pytest tests/
 ```

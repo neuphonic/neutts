@@ -35,13 +35,14 @@ def main(
         with open(ref_text, "r") as f:
             ref_text = f.read().strip()
 
-    if not os.path.exists(ref_audio_path.replace(".wav", ".pt")):
+    ref_codes_path = os.path.splitext(ref_audio_path)[0] + ".pt"
+    if not os.path.exists(ref_codes_path):
         print("Encoding reference audio")
         ref_codes = tts.encode_reference(ref_audio_path)
-        torch.save(ref_codes, ref_audio_path.replace(".wav", ".pt"))
+        torch.save(ref_codes, ref_codes_path)
     else:
         print("Loading pre-encoded reference audio")
-        ref_codes = torch.load(ref_audio_path.replace(".wav", ".pt"))
+        ref_codes = torch.load(ref_codes_path)
 
     print(f"Generating audio for input text: {input_text}")
     wav = tts.infer(input_text, ref_codes, ref_text, temperature=temperature, top_k=top_k)

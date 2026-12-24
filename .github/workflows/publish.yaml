@@ -23,6 +23,8 @@ jobs:
           CIBW_SKIP: "*-manylinux_i686 *-musllinux_* *-win32"
           # A wheel without NeuTTS Mini 1's engine fails the build. The usage report's URL, default and fields are
           # CMakeLists.txt's.
+          # The macOS wheel keeps cibuildwheel's macosx_11_0 tag: the other models install on macOS 11 and 12, and
+          # NeuTTS Mini 1 checks for macOS 13 itself (neutts/_runtime.py).
           CIBW_ENVIRONMENT: SKBUILD_CMAKE_DEFINE="NEUTTS_MINI=ON;NEUTTS_OFFICIAL_BUILD=ON"
           CIBW_TEST_COMMAND: python -c "from neutts import _runtime; lib, data = _runtime.load(); lib.neutts_options_default(); assert (data / 'zh_g2p.bin').is_file()"
           # What PyTorch's own Linux wheels need

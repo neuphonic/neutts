@@ -48,8 +48,7 @@ Kokoro at 1, 2 and 4. Phonon's iPhone SDK has no thread setting, so its rows say
 
 - Kokoro does not stream: it hands over a sentence, or the part up to a comma, when it is finished, so its first audio
   comes late. Compare its first audio with the other two only as not streaming against streaming.
-- Kokoro runs in fp32, its only pinned model, while NeuTTS runs Q8_0 and Phonon on Android its Q8 model: state fp32
-  with any Kokoro speed or memory number.
+- Kokoro runs in fp32, its only pinned model, while NeuTTS runs Q8_0 and Phonon on Android its Q8 model.
 - "Heard" assumes an app that starts playing at once. Where an engine then has to wait (longest wait in playback), a
   real app would hold back its start, so that engine's "heard" is optimistic.
 - English only: Kokoro's English needs only its word list here (plus one word, `lexicon-extra.txt`).
@@ -90,7 +89,7 @@ On a device cloud: `pkg/android/TTSBench.apk` with `TTSBench-test.apk` (an instr
 `androidx.test.runner.AndroidJUnitRunner`), or `pkg/ios/TTSBench.ipa` with `TTSBenchUITests.ipa` (XCUITest), and one
 test per case. `collect.py` rebuilds `results.jsonl` from whichever logs the cloud returns.
 
-The app carries Phonon's model, which is licensed for non-commercial use only: measure with it, don't distribute it.
+The app contains Phonon's model, which is under CC BY-NC 4.0: follow its licence, and don't distribute the app.
 
 ## The inputs: what version 2 is
 

@@ -119,12 +119,21 @@ NEUTTS_API neutts_status neutts_voice_create(neutts_model * model, const char * 
 #define NEUTTS_VOICE_WARN_LONG       (1u << 1) /* over 15 s of speech: every request is slower */
 #define NEUTTS_VOICE_WARN_EDGE_NOISE (1u << 2) /* maybe a sound just before the first word or after the last */
 #define NEUTTS_VOICE_WARN_TIMING     (1u << 3) /* some of the voice's word times may be off */
+#define NEUTTS_VOICE_WARN_TRANSCRIPT (1u << 4) /* the transcript doesn't seem to be what they say */
+#define NEUTTS_VOICE_WARN_NOISY      (1u << 5) /* steady noise, which the voice will have too */
+#define NEUTTS_VOICE_WARN_PHONE      (1u << 6) /* the sound quality of a phone call, which the voice will have too */
+#define NEUTTS_VOICE_WARN_ECHO       (1u << 7) /* a lot of echo, which the voice will have too */
 
 /* neutts_voice_create, and what the voice comes with: *out_warnings (may be NULL) gets NEUTTS_VOICE_WARN_* bits, 0 for
  * none. */
 NEUTTS_API neutts_status neutts_voice_create_ex(neutts_model * model, const char * encoder_path, const float * samples,
                                                 size_t n_samples, int sample_rate, const char * transcript,
                                                 const char * language, const char * out_path, uint32_t * out_warnings);
+
+/* neutts_voice_open, and whether the transcript fits the file: *out_warnings (may be NULL) gets
+ * NEUTTS_VOICE_WARN_TRANSCRIPT when it has more or fewer words than the one the voice was made with, else 0. */
+NEUTTS_API neutts_status neutts_voice_open_ex(neutts_model * model, const char * voice_path, const char * transcript,
+                                              const char * language, neutts_voice ** out_voice, uint32_t * out_warnings);
 
 /* text in UTF-8, as written: numbers, dates and symbols are read out. One call speaks at most 30 s: text that would
  * clearly take longer is refused (NEUTTS_ERR_INVALID_ARG), and audio that reaches the limit stops there
@@ -175,13 +184,9 @@ NEUTTS_API neutts_status neutts_normalise(const neutts_model * model, const char
                                           char ** out_text);
 NEUTTS_API void          neutts_string_free(char * text);
 
-/* Usage reporting (README.md, "Telemetry"). The library counts how it is used: calls, languages, speed and errors,
- * never the text, the audio or anything about the person using the app. On Apple and Android, in builds with a URL,
- * its platform layer keeps a day's counts in the app's caches and sends them once a day, and the Python package does
- * the same for Python; nothing else in the library sends anything. neutts_options_default() sets telemetry
- * to the build's default (as built from the source: 1, so a model is counted unless the app sets 0). Off for the
- * whole process with NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1 in the environment, on CI services, in Xcode test runs and
- * in builds without reporting. */
+/* Usage reporting (README.md, "Telemetry"): counts only, never the text or the audio. Only the Apple and Android
+ * layers and the Python package send reports. neutts_options_default() sets telemetry to the build's default;
+ * NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1 in the environment turns it off for the whole process. */
 
 /* 1 if the build and the environment allow reporting. */
 NEUTTS_API int           neutts_telemetry_enabled(void);
@@ -189,6 +194,9 @@ NEUTTS_API int           neutts_telemetry_enabled(void);
 /* The counts since the last call as one JSON object, which this call clears. *out_json is NULL when there is nothing
  * to report. Free with neutts_string_free. */
 NEUTTS_API neutts_status neutts_telemetry_report(char ** out_json);
+
+/* 1 while this process is generating speech: a layer that keeps or sends the counts waits until it is 0. */
+NEUTTS_API int           neutts_telemetry_busy(void);
 
 /* For a wrapper that sends the reports itself (the Python package): this process's platform layer (Apple's) doesn't
  * start, and the counts stay for neutts_telemetry_report. Call it before opening the first model. */

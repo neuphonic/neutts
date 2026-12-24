@@ -103,6 +103,9 @@ MTTS_API mtts_status mtts_engine_set_keep_warm(mtts_engine * engine, int keep_wa
 MTTS_API mtts_status mtts_voice_open(mtts_engine * engine, const char * mtv_path, const char * transcript,
                                      mtts_voice ** out_voice);
 
+MTTS_API mtts_status mtts_voice_open_ex(mtts_engine * engine, const char * mtv_path, const char * transcript,
+                                        mtts_voice ** out_voice, uint32_t * out_warnings);
+
 MTTS_API mtts_status mtts_voice_create(mtts_engine * engine, const char * encoder_path, const float * samples,
                                        size_t n_samples, int sample_rate, const char * transcript,
                                        const char * language, const char * out_path);
@@ -111,6 +114,10 @@ MTTS_API mtts_status mtts_voice_create(mtts_engine * engine, const char * encode
 #define MTTS_VOICE_LONG       (1u << 1)
 #define MTTS_VOICE_EDGE_NOISE (1u << 2)
 #define MTTS_VOICE_TIMING     (1u << 3)
+#define MTTS_VOICE_TRANSCRIPT (1u << 4)
+#define MTTS_VOICE_NOISY      (1u << 5)
+#define MTTS_VOICE_PHONE      (1u << 6)
+#define MTTS_VOICE_ECHO       (1u << 7)
 
 MTTS_API mtts_status mtts_voice_create_ex(mtts_engine * engine, const char * encoder_path, const float * samples,
                                           size_t n_samples, int sample_rate, const char * transcript,

@@ -13,8 +13,10 @@
 # NEUTTS_CPU_TIER=<tier> in the environment forces a tier the CPU supports, for testing. Other ABIs get one copy, for
 # the NDK's default CPU.
 #
-# Output in <out>: include/neutts.h, libs/<abi>/libneutts.so, neutts-data/ (the folder neutts_options.data_dir names)
-# and neutts.aar. Each ABI's ICU is built on first use (src/runtime/text/icu/build_icu.sh, into build-icu/).
+# Output in <out>: include/neutts.h, libs/<abi>/libneutts.so, neutts-data/ (the folder neutts_options.data_dir names),
+# the licence and notices (LICENSE, THIRD_PARTY_NOTICES.md, licenses/) and neutts.aar, which has them in
+# assets/neutts-licenses/, so that they ship in the app. Each ABI's ICU is built on first use
+# (src/runtime/text/icu/build_icu.sh, into build-icu/).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,9 +49,12 @@ GEN=(); command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 # The AAR's Java (android/: the usage report's Android layer) compiles against the SDK's android.jar.
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$(cd "$NDK/../.." && pwd)}}"
-ANDROID_JAR="$(ls -d "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)"
-[[ -f "$ANDROID_JAR" ]] || die "no platforms/android-*/android.jar in $SDK: set ANDROID_HOME to an Android SDK"
+ANDROID_JAR="$(ls -d "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1 || true)"
+[[ -f "$ANDROID_JAR" ]] || die "no platforms/android-*/android.jar in $SDK: set ANDROID_HOME to an Android SDK with a platform installed"
 command -v javac >/dev/null 2>&1 || die "javac (a JDK) is needed for the AAR's Java"
+command -v zip >/dev/null 2>&1 || die "zip is needed to pack the AAR"
+command -v python3 >/dev/null 2>&1 || die "python3 is needed to pack the AAR"
+command -v cmake >/dev/null 2>&1 || die "CMake 3.20 or newer is needed"
 # The usage report (README.md, "Telemetry"): NEUTTS_OFFICIAL_BUILD=ON only for Neuphonic's releases;
 # NEUTTS_TELEMETRY_URL, where the AAR sends the reports (empty: the AAR has no provider and does nothing).
 # It, NEUTTS_TELEMETRY_DEFAULT and NEUTTS_TELEMETRY_FIELDS override CMakeLists.txt's when set (the URL also when
@@ -72,6 +77,11 @@ icu_target() {
         x86_64) echo android-x86_64 ;;
         *) die "unsupported ABI: $1 (arm64-v8a, armeabi-v7a, x86_64)" ;;
     esac
+}
+
+notices() {   # notices <dir>: the licence, the third-party notices and the licence texts they link to
+    cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$1/"
+    cp -R "$ROOT/licenses" "$1/"
 }
 
 run() {   # run <log> <command...>: quiet unless it fails
@@ -102,6 +112,21 @@ seal_tier() {   # seal_tier <libggml-cpu.a> <tier> <sealed .a>: every symbol the
     # No code of a tier may run unless the tier is picked: a static constructor would run on any CPU.
     if "$BIN/llvm-objdump" -h "$sealed" | grep -qE '\.(init_array|ctors)'; then die "tier $tier: has static constructors"; fi
 }
+
+# ICU's first build downloads it and also builds it for this computer, with CC and CXX (default clang and clang++).
+for abi in $ABIS; do
+    if [[ ! -f "$ICU_WORK_DIR/$(icu_target "$abi")-trimmed/lib/libicuuc.a" ]]; then
+        for t in make curl unzip; do
+            command -v "$t" >/dev/null 2>&1 || die "$t is needed to build ICU"
+        done
+        if [[ "$(uname -s)" != Darwin ]]; then
+            for c in "${CC:-clang}" "${CXX:-clang++}"; do
+                command -v "${c%% *}" >/dev/null 2>&1 ||
+                    die "ICU's build needs a C and C++ compiler for this computer: install clang, or set CC and CXX (CC=gcc CXX=g++)"
+            done
+        fi
+    fi
+done
 
 rm -rf "$OUT"
 mkdir -p "$OUT/include" "$OUT/libs"
@@ -205,6 +230,9 @@ for abi in $ABIS; do
     printf '{"abi": "%s", "api": %s, "ndk": %s, "stl": "none", "static": false}\n' "$abi" "$API" "$NDK_MAJOR" > "$d/abi.json"
 done
 cp -R "$OUT/neutts-data" "$stage/assets/neutts-data"
+mkdir -p "$stage/assets/neutts-licenses"
+notices "$stage/assets/neutts-licenses"
+notices "$OUT"
 touch "$stage/R.txt"
 classes="$BUILD/java-classes"
 rm -rf "$classes"

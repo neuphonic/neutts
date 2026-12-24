@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # get_models.sh - download NeuTTS Mini 1's model files into a folder, with your own Hugging Face account.
 #
-#   scripts/get_models.sh [--cpu-only] [--japanese] [--cloning] [--repo neuphonic/neutts-mini-1] <folder>
+#   scripts/get_models.sh [--cpu-only] [--japanese] [--cloning] [--repo neuphonic/neutts-mini-1] [--revision main] <folder>
 #
 # Accept the terms on the model's page first (https://huggingface.co/neuphonic/neutts-mini-1). The token is HF_TOKEN, else
 # the one `hf auth login` saved, else you are asked for it (and it is not saved). It is for this computer only: an app
@@ -10,10 +10,14 @@
 # --cpu-only leaves out the Neural Engine's models, which only iPhones and Macs use. --japanese adds the dictionary
 # (107 MB), which only Japanese text needs. --cloning adds the voice encoder (50 MB), which only making a new voice needs
 # (neutts_voice_create). Every file is checked against the repo's SHA256SUMS. Files that are already there and right are
-# kept, so run it again to continue or to update.
+# kept, so run it again to continue or to update. The files are the ones this version was released with: --revision names
+# another branch, tag or commit of the repo, such as main for the newest.
 set -euo pipefail
 
 REPO=neuphonic/neutts-mini-1
+# The commit of neuphonic/neutts-mini-1 that this release downloads; any other repo downloads its main branch.
+RELEASE=0d00c58515ae2063ef41a9781a64005a0bab6ed0
+REVISION=""
 CPU_ONLY=0
 CLONING=0
 JAPANESE=0
@@ -26,7 +30,8 @@ while (($#)); do
         --cloning) CLONING=1; shift ;;
         --japanese) JAPANESE=1; shift ;;
         --repo) [[ $# -ge 2 ]] || die "--repo needs a name"; REPO="$2"; shift 2 ;;
-        -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --revision) [[ $# -ge 2 ]] || die "--revision needs a branch, tag or commit"; REVISION="$2"; shift 2 ;;
+        -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) die "unknown option: $1" ;;
         *) [[ -z "$DIR" ]] || die "one folder only"; DIR="$1"; shift ;;
     esac
@@ -34,6 +39,7 @@ done
 [[ -n "$DIR" ]] || die "say which folder to put the files in, for example: scripts/get_models.sh MyApp/Models"
 HUB="${HF_ENDPOINT:-https://huggingface.co}"
 PAGE="https://huggingface.co/$REPO"
+if [[ -z "$REVISION" ]]; then [[ "$REPO" == neuphonic/neutts-mini-1 ]] && REVISION="$RELEASE" || REVISION=main; fi
 
 TOKEN="${HF_TOKEN:-}"
 saved="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
@@ -45,9 +51,9 @@ get() {   # get <path in the repo> <file>: prints the HTTP status. The token goe
     local show=(-sS)
     [[ ! -t 2 || "$1" != *.gguf && "$1" != */weight.bin && "$1" != */sys.dic ]] || show=(-#)
     if [[ -n "$TOKEN" ]]; then
-        curl "${show[@]}" -L -o "$2" -w '%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") "$HUB/$REPO/resolve/main/$1"
+        curl "${show[@]}" -L -o "$2" -w '%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") "$HUB/$REPO/resolve/$REVISION/$1"
     else
-        curl "${show[@]}" -L -o "$2" -w '%{http_code}' "$HUB/$REPO/resolve/main/$1"
+        curl "${show[@]}" -L -o "$2" -w '%{http_code}' "$HUB/$REPO/resolve/$REVISION/$1"
     fi
 }
 

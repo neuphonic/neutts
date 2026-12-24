@@ -5,7 +5,7 @@ On-device text to speech with streaming and word timings, on [ggml](https://gith
 
 ## Build
 
-Needs CMake 3.20+ and a C++20 compiler: Apple clang, GCC 11+ or clang, or on Windows clang-cl (Visual Studio's C++
+Needs CMake 3.20+ and a C++20 compiler: Apple clang, GCC 11+ or clang 16+, or on Windows clang-cl (Visual Studio's C++
 Clang tools; add `-T ClangCL` to the first command).
 
 ```sh
@@ -51,8 +51,12 @@ Two scripts build what an app takes in, with each target's ICU (built on first u
 scripts/build_apple.sh              # dist/apple/NeuTTS.xcframework: macOS, iOS, iOS simulator (arm64); Swift: import NeuTTS
 
 export ANDROID_NDK=/path/to/ndk     # r28 or newer
+export ANDROID_HOME=/path/to/sdk    # an Android SDK with a platform (platforms/android-*)
 scripts/build_android.sh            # dist/android: libs/arm64-v8a/libneutts.so, include/neutts.h, neutts-data/, neutts.aar
 ```
+
+The Android build also needs a JDK (`javac`), `make`, `curl`, `zip`, `unzip`, `python3`, and clang for building ICU for
+the computer itself (or set `CC` and `CXX`, such as `CC=gcc CXX=g++`).
 
 On phones, ggml's CPU code is in the library three times, once per CPU tier, and the library runs the newest tier the
 CPU supports: `baseline` (any arm64 CPU), `a11` (half-precision arithmetic: Apple A11 and later) and `a13` (the int8
@@ -95,7 +99,7 @@ Core ML models go to work together, from the first synthesis that starts after a
 
 ```sh
 build/neutts --backbone models/neutts-backbone-q8_0.gguf --decoder models/neutts-decoder-q8_0.gguf \
-    --voice voice.mtv --voice-text "What the voice clip says." \
+    --voice ../neutts/voices/amelia.mtv --voice-text "It is part of the National Underground Railroad Network" \
     --text "It costs \$5 on 3 May." --data build/neutts-data --out hello.wav
 ```
 
@@ -110,7 +114,8 @@ Japanese (`ja`) needs a dictionary, which turns its writing into sounds: the fol
 `scripts/get_models.sh --japanese` puts beside the model files. The library looks for it there, then says so if it is
 missing. `-DNEUTTS_JAPANESE=OFF` builds the library without Japanese.
 
-Make a voice from a recording, with the voice encoder (`neutts-voice-encoder-q8_0.gguf`, 50 MB, which nothing else needs):
+Make a voice from a recording, with the voice encoder (`neutts-voice-encoder-q8_0.gguf`, 50 MB, which nothing else needs;
+`scripts/get_models.sh --cloning models` downloads it):
 
 ```sh
 build/neutts --backbone models/neutts-backbone-q8_0.gguf --decoder models/neutts-decoder-q8_0.gguf \
@@ -119,9 +124,9 @@ build/neutts --backbone models/neutts-backbone-q8_0.gguf --decoder models/neutts
 ```
 
 Then use `me.mtv` as any other voice, with the same text. In code: `neutts_voice_create`, or `neutts_voice_create_ex`,
-which also says what the voice may lack (too little or too much speech, a noise at an edge, word times that may be
-off). NeuTTS trims the recording and evens out its level. Cut any pause of several seconds first. If the recording
-could make a better voice, a warning says why.
+which also says what may be wrong (too little or too much speech, a noise at an edge, word times that may be off, steady
+noise, echo, the sound quality of a phone call, a transcript that doesn't match). NeuTTS trims the recording and evens
+out its level. Cut any pause of several seconds first. If the recording could make a better voice, a warning says why.
 
 ## Use from C
 

@@ -1,8 +1,11 @@
 import os
+import types
+import warnings
 import torch
 import numpy as np
 import pytest
-from neutts import NeuTTS, BACKBONE_LANGUAGE_MAP
+from neutts import NeuTTS, BACKBONE_LANGUAGE_MAP, _hub
+from neutts import neutts as neutts_module
 
 _ALL_BACKBONES = list(BACKBONE_LANGUAGE_MAP.keys())
 _QUICK_BACKBONES = [
@@ -108,6 +111,91 @@ def test_streaming_ggml_slow(backbone, codec, reference_data):
         _run_streaming_test(backbone, codec, reference_data)
 
 
+@pytest.fixture(scope="module")
+def watermarker():
+    perth = neutts_module._load_watermarker()
+    if perth is None:
+        pytest.skip("Perth is not installed")
+    return perth
+
+
+def _model(watermarker, tokens, ref=60):
+    """A NeuTTS that "generates" `tokens`: its codec gives 480 samples of noise per token."""
+    tts = NeuTTS.__new__(NeuTTS)
+    tts.watermarker, tts.sample_rate, tts.hop_length = watermarker, 24_000, 480
+    tts.max_context = 2048
+    tts.streaming_overlap_frames, tts.streaming_frames_per_chunk = 1, 25
+    tts.streaming_lookforward, tts.streaming_lookback = 5, 50
+    tts.streaming_stride_samples = 25 * 480
+    tts._is_quantized_model, tts._is_onnx_codec, tts._seed = True, True, 0
+    tts.input_format = "BPE"
+    noise = np.random.default_rng(0).normal(0, 0.1, (1, 1, 480 * 2000)).astype(np.float32)
+    tts.codec = types.SimpleNamespace(decode_code=lambda codes: noise[..., : 480 * codes.size])
+
+    def backbone(prompt, stream=False, **_):
+        pieces = [{"choices": [{"text": f"<|speech_{i}|>"}]} for i in range(tokens)]
+        text = "".join(piece["choices"][0]["text"] for piece in pieces)
+        return iter(pieces) if stream else {"choices": [{"text": text}]}
+
+    backbone.reset = lambda: None
+    tts.backbone = backbone
+    return tts, list(range(ref))
+
+
+@pytest.mark.parametrize("tokens", [0, 1, 2, 3])
+@pytest.mark.parametrize("ref", [1, 60])
+def test_near_empty_audio_is_returned_with_a_warning(watermarker, tokens, ref):
+    tts, ref_codes = _model(watermarker, tokens, ref)
+    with pytest.warns(UserWarning, match=f"stopped early: {tokens * 0.02:.2f} s of audio"):
+        audio = tts.infer("A whole sentence.", ref_codes, "ref")
+    assert audio.shape == (480 * tokens,) and np.isfinite(audio).all()
+    with pytest.warns(UserWarning, match=f"stopped early: {tokens * 0.02:.2f} s of audio"):
+        chunks = list(tts.infer_stream("A whole sentence.", ref_codes, "ref"))
+    assert all(np.isfinite(chunk).all() for chunk in chunks)
+
+
+@pytest.mark.parametrize("tokens,text", [(10, "No."), (100, "A whole sentence.")])
+def test_normal_audio_is_as_perth_marks_it(watermarker, tokens, text):
+    tts, ref_codes = _model(watermarker, tokens)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        audio = tts.infer(text, ref_codes, "ref")
+        list(tts.infer_stream(text, ref_codes, "ref"))
+    noise = tts.codec.decode_code(np.zeros(tokens))[0, 0]
+    assert np.array_equal(audio, watermarker.apply_watermark(noise, sample_rate=24_000))
+
+
+@pytest.mark.parametrize(
+    "allowed,files,threads",
+    [
+        (16, {}, (8, 16)),
+        (16, {"cpu.max": "max 100000"}, (8, 16)),
+        (16, {"cpu.max": "400000 100000"}, (4, 4)),
+        (16, {"cpu.max": "50000 100000"}, (1, 1)),
+        (16, {"cpu/cpu.cfs_quota_us": "250000", "cpu/cpu.cfs_period_us": "100000"}, (3, 3)),
+        (16, {"cpu/cpu.cfs_quota_us": "-1", "cpu/cpu.cfs_period_us": "100000"}, (8, 16)),
+        (4, {"cpu.max": "800000 100000"}, (2, 4)),
+        (1, {}, (1, 1)),
+    ],
+)
+def test_threads_fit_the_cpus_allowed(monkeypatch, tmp_path, allowed, files, threads):
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text + "\n")
+    monkeypatch.setattr(neutts_module, "_CGROUP", tmp_path)
+    monkeypatch.setattr(neutts_module.sys, "platform", "linux")
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(allowed)), raising=False)
+    assert neutts_module._n_threads() == threads
+
+
+def test_every_model_has_a_release_commit():
+    codecs = [*CODECS, "neuphonic/neucodec-onnx-decoder-int8"]
+    emotions = [f"neuphonic/neutts-2e{kind}" for kind in ("", "-q4-gguf", "-q8-gguf")]
+    for repo in [*_ALL_BACKBONES, *emotions, *codecs]:
+        assert len(_hub.pinned(repo)) == 40, repo
+        assert _hub.pinned(repo, "main") == "main"
+
+
 def test_invalid_torch_device():
     with pytest.raises(ValueError, match="valid and available torch device"):
         NeuTTS(backbone_repo="neuphonic/neutts-air", backbone_device="gpu")
@@ -132,3 +220,11 @@ def test_onnx_codec_requires_cpu(tmp_path):
             codec_repo=str(onnx_path),
             codec_device="mps",
         )
+
+
+def test_mini_loads_perth_after_an_older_model_did():
+    from neutts import neutts, neutts_mini
+
+    if neutts._load_watermarker() is None:
+        pytest.skip("Perth is not installed or cannot load its watermarker")
+    assert neutts_mini._load_watermarker(True) is not None

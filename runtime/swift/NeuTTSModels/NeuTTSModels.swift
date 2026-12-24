@@ -24,8 +24,14 @@ public struct NeuTTSModels: Sendable {
         self.folder = folder ?? URL.applicationSupportDirectory.appendingPathComponent("NeuTTS-Mini-1", isDirectory: true)
     }
 
-    public static func huggingFace(_ repo: String = "neuphonic/neutts-mini-1") -> URL {
-        URL(string: "https://huggingface.co/\(repo)/resolve/main/")!
+    /// The commit of neuphonic/neutts-mini-1 that this release downloads; any other repo downloads its main branch.
+    static let release = "0d00c58515ae2063ef41a9781a64005a0bab6ed0"
+
+    /// - Parameters:
+    ///   - revision: a branch, tag or commit of the repo, such as "main" for the newest files; by default this release's.
+    public static func huggingFace(_ repo: String = "neuphonic/neutts-mini-1", revision: String? = nil) -> URL {
+        let revision = revision ?? (repo == "neuphonic/neutts-mini-1" ? release : "main")
+        return URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/")!
     }
 
     public var backbone: URL { folder.appendingPathComponent("neutts-backbone-q8_0.gguf") }

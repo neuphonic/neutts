@@ -13,6 +13,7 @@
 # NEUTTS_CPU_TIER=<tier> in the environment forces a tier the chip supports, for testing. The macos slice is built for
 # the M1 and later, whose features are a13's and more.
 #
+# Each framework, and <out> beside the XCFramework, holds LICENSE, THIRD_PARTY_NOTICES.md and licenses/.
 # Each slice's ICU is built on first use (src/runtime/text/icu/build_icu.sh, into build-icu/). The framework's
 # data folder: Bundle(for:) / Bundle(identifier: "com.neuphonic.NeuTTS"), path(forResource: "neutts-data", ofType: nil).
 set -euo pipefail
@@ -107,6 +108,8 @@ framework module $NAME {
 EOF
     cp -R "$data" "$res/neutts-data"
     cp "$ROOT/apple/PrivacyInfo.xcprivacy" "$res/"   # what the usage report collects, for the app's privacy report
+    cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$res/"   # the notices ship in every app that embeds it
+    cp -R "$ROOT/licenses" "$res/"
     cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -210,4 +213,7 @@ log "$NAME.xcframework"
 mkdir -p "$OUT"
 rm -rf "$OUT/$NAME.xcframework"
 run "$BUILD/xcframework.log" xcodebuild -create-xcframework "${XCARGS[@]}" -output "$OUT/$NAME.xcframework"
+cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$OUT/"
+mkdir -p "$OUT/licenses"
+cp -R "$ROOT/licenses/." "$OUT/licenses/"
 log "wrote $OUT/$NAME.xcframework ($(du -sh "$OUT/$NAME.xcframework" | cut -f1); slices: $SLICES)"

@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -30,11 +31,16 @@
 #    if defined(__ANDROID__)
 #        include <sys/system_properties.h>
 #    endif
+#    if defined(__aarch64__)
+#        include <sys/auxv.h>
+#    endif
 #endif
 
 #ifdef NEUTTS_HAVE_CPU_TIERS
 extern "C" int          neutts_cpu_tier_current(void);
 extern "C" const char * neutts_cpu_tier_name(int tier);
+#elif defined(NEUTTS_X86_KERNELS)
+extern "C" int neurun_q8_0_x86_isa(void);  // ggml-cpu's neurun/q8_0_x86.cpp, cached at its first call
 #endif
 #if defined(__APPLE__)
 extern "C" void nt_telemetry_platform_start(void);  // telemetry_apple.m
@@ -86,8 +92,11 @@ const double kFirstAudioMs[] = {10, 20, 50, 100, 250, 500};
 const double kRtf[]          = {0.05, 0.1, 0.2, 0.5, 1};
 const double kOpenMs[]       = {100, 250, 500, 1000};
 const double kTextChars[]    = {20, 100, 500, 2000};
+const double kTotalMs[]      = {100, 250, 500, 1000, 2500, 5000, 10000};
 const int kRamGb[] = {2, 3, 4, 6, 8, 12, 16};
 const size_t kMaxUnsupported = 10;
+// The servers refuse a report over 4,096 bytes; the platform layers add a few fields of their own.
+const size_t kMaxReport = 3072;
 
 template <size_t N> int bucket_from(double v, const double (&edges)[N]) {
     int i = 0;
@@ -352,9 +361,53 @@ const char * arch() {
 #endif
 }
 
-std::string cpu_path() {
+#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
+bool sysctl_flag(const char * name) {
+    int    v = 0;
+    size_t n = sizeof v;
+    return sysctlbyname(name, &v, &n, nullptr, 0) == 0 && v != 0;
+}
+#endif
+
+// The CPU code the engine runs: a tier build's tier, the x86 kernels picked, or the ARM features the CPU has.
+std::string cpu_field() {
 #ifdef NEUTTS_HAVE_CPU_TIERS
     return neutts_cpu_tier_name(neutts_cpu_tier_current());
+#elif defined(NEUTTS_X86_KERNELS)
+    switch (neurun_q8_0_x86_isa()) {
+        case 1: return "avx2";
+        case 2: return "avx-vnni";
+        case 3: return "avx512";
+        default: return "x86-none";
+    }
+#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    bool fp16 = false, dotprod = false, i8mm = false, bf16 = false, sve = false, sve2 = false, sme = false;
+#    if defined(__APPLE__)
+    fp16    = sysctl_flag("hw.optional.arm.FEAT_FP16");
+    dotprod = sysctl_flag("hw.optional.arm.FEAT_DotProd");
+    i8mm    = sysctl_flag("hw.optional.arm.FEAT_I8MM");
+    bf16    = sysctl_flag("hw.optional.arm.FEAT_BF16");
+    sme     = sysctl_flag("hw.optional.arm.FEAT_SME");
+#    elif defined(_WIN32)
+    dotprod = IsProcessorFeaturePresent(43) != 0;  // PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE
+#    else
+    const unsigned long hw = getauxval(AT_HWCAP), hw2 = getauxval(AT_HWCAP2);
+    fp16    = (hw >> 10 & 1) != 0;  // HWCAP_ASIMDHP
+    dotprod = (hw >> 20 & 1) != 0;  // HWCAP_ASIMDDP
+    sve     = (hw >> 22 & 1) != 0;  // HWCAP_SVE
+    sve2    = (hw2 >> 1 & 1) != 0;  // HWCAP2_SVE2
+    i8mm    = (hw2 >> 13 & 1) != 0;  // HWCAP2_I8MM
+    bf16    = (hw2 >> 14 & 1) != 0;  // HWCAP2_BF16
+    sme     = (hw2 >> 23 & 1) != 0;  // HWCAP2_SME
+#    endif
+    std::string out;
+    const std::pair<bool, const char *> features[] = {{fp16, "fp16"}, {dotprod, "dotprod"}, {i8mm, "i8mm"},
+                                                      {bf16, "bf16"}, {sve, "sve"},         {sve2, "sve2"},
+                                                      {sme, "sme"}};
+    for (const auto & f : features) {
+        if (f.first) out += (out.empty() ? "" : "+") + std::string(f.second);
+    }
+    return out.empty() ? "neon" : out;
 #else
     return "generic";
 #endif
@@ -527,6 +580,7 @@ struct Counts {
     long long first_audio_ms[7] = {};
     long long rtf[6]            = {};
     long long model_open_ms[5]  = {};
+    long long total_ms[8]       = {};  // one-shot calls only
     std::map<std::string, long long> languages, unsupported, voice_paths, errors;
 
     bool any() const {
@@ -543,6 +597,7 @@ struct State {
     Counts      counts;
     std::string backbone, decoder;  // the last model opened: its files are read only when a report is taken
     int         threads = 0;
+    std::string cpu;  // read at the first model open
 
     std::mutex                         files_mu;  // what the files say, read once per path
     std::map<std::string, ModelInfo>   models;
@@ -602,6 +657,99 @@ long long utf8_chars(const char * text) {
     return n;
 }
 
+struct Taken {
+    Counts      c;
+    std::string backbone, decoder, cpu;
+    int         threads = 0;
+};
+
+std::map<std::string, long long> folded(const std::map<std::string, long long> & m) {
+    long long sum = 0;
+    for (const auto & kv : m) sum += kv.second;
+    return m.empty() ? m : std::map<std::string, long long>{{"other", sum}};
+}
+
+// The report as JSON, at most kMaxReport bytes: past that, the per-key maps fold one by one into a single "other" key
+// (the counts stay), then the app's name is cut to 32 bytes.
+std::string report_json(Taken & t, const std::string & app) {
+    // NEUTTS_TELEMETRY_FIELDS: 1 adoption; 2 adoption, speed and errors; 3 all (README.md, "Telemetry").
+    static const std::string kOs = kFields >= 3 ? os_version() : "", kDevice = kFields >= 3 ? device_model() : "",
+                             kSoc = kFields >= 3 ? soc() : "";
+    static const int kRam = kFields >= 3 ? ram_gb() : 0;
+
+    Counts &                         c = t.c;
+    std::map<std::string, long long> voices;
+    ModelInfo                        b, d;
+    if (kFields >= 3) {
+        for (const auto & kv : c.voice_paths) voices[voice_key(kv.first)] += kv.second;
+        if (!t.backbone.empty()) {
+            b = model_info(t.backbone);
+            d = model_info(t.decoder);
+        }
+    }
+    const std::string day = utc_day();
+    std::string       name = app;
+
+    std::map<std::string, long long> * const fold_order[] = {&voices, &c.unsupported, &c.errors, &c.languages};
+    for (size_t step = 0;; ++step) {
+        Json j;
+        j.num("schema", 1);
+        j.str("day", day);
+        j.str("sdk_version", neutts_version());
+        j.str("build", NEUTTS_BUILD_KIND);
+        if (kFields >= 3) j.str("commit", NEUTTS_COMMIT);
+        j.str("wrapper", "c");
+        j.str("app_id", name);
+        j.str("platform", platform());
+        if (!kOs.empty()) j.str("os_version", kOs);
+        if (!kDevice.empty()) j.str("device_model", kDevice);
+        if (!kSoc.empty()) j.str("soc", kSoc);
+        if (kFields >= 2) {
+            j.str("arch", arch());
+            if (!t.cpu.empty()) j.str("cpu", t.cpu);
+        }
+        if (kRam > 0) j.num("ram_gb", kRam);
+        if (kFields >= 3 && t.threads > 0) j.num("threads", t.threads);
+        if (kFields >= 3 && !t.backbone.empty()) {
+            if (!b.name.empty()) j.str("model", b.name);
+            if (!b.quant.empty()) j.str("model_quant", b.quant);
+            j.str("backbone_hash", b.hash);
+            j.str("decoder_hash", d.hash);
+        }
+        j.num("model_opens", c.model_opens);
+        j.num("synth_oneshot", c.synth_oneshot);
+        j.num("synth_stream", c.synth_stream);
+        if (kFields >= 3) {
+            j.num("synth_neural_engine", c.synth_neural_engine);
+            j.num("voices_created", c.voices_created);
+            j.num("word_timings", c.word_timings);
+            j.num("chars_total", c.chars_total);
+            j.arr("text_length", c.text_length);
+        }
+        if (kFields >= 2) j.obj("languages", c.languages);
+        if (kFields >= 3) {
+            j.obj("unsupported_languages", c.unsupported);
+            j.obj("voices", voices);
+        }
+        if (kFields >= 2) {
+            j.arr("first_audio_ms", c.first_audio_ms);
+            j.arr("rtf", c.rtf);
+            j.arr("total_ms", c.total_ms);
+        }
+        if (kFields >= 3) j.arr("model_open_ms", c.model_open_ms);
+        if (kFields >= 2) j.obj("errors", c.errors);
+        std::string out = j.done();
+        if (out.size() <= kMaxReport) return out;
+        if (step < 4) {
+            *fold_order[step] = folded(*fold_order[step]);
+        } else if (name.size() > 32) {
+            name.resize(32);
+        } else {
+            return out;
+        }
+    }
+}
+
 }  // namespace
 
 namespace telemetry {
@@ -615,7 +763,15 @@ std::atomic<bool> g_caller_sends{false};
 
 void caller_sends() { g_caller_sends = true; }
 
+std::atomic<int> g_speaking{0};
+
+Speaking::Speaking() { g_speaking.fetch_add(1, std::memory_order_relaxed); }
+Speaking::~Speaking() { g_speaking.fetch_sub(1, std::memory_order_relaxed); }
+
+bool speaking() { return g_speaking.load(std::memory_order_relaxed) > 0; }
+
 void model_opened(const char * backbone_path, const char * decoder_path, int n_threads, double open_ms) {
+    static const std::string kCpu = kFields >= 2 ? cpu_field() : "";
     {
         State &                     st = state();
         std::lock_guard<std::mutex> lock(st.mu);
@@ -624,6 +780,7 @@ void model_opened(const char * backbone_path, const char * decoder_path, int n_t
         st.backbone = backbone_path;
         st.decoder  = decoder_path;
         st.threads  = n_threads > 0 ? n_threads : mtts_default_threads();
+        st.cpu      = kCpu;
     }
 #if defined(__APPLE__)
     if (!g_caller_sends) nt_telemetry_platform_start();
@@ -647,6 +804,7 @@ void synthesized(bool stream, const std::string & language, const char * text, c
     c.voice_paths[voice_path]++;
     if (ttfa >= 0) c.first_audio_ms[bucket_from(ttfa, kFirstAudioMs)]++;
     if (have_stats && stats.audio_s > 0) c.rtf[bucket_from(stats.total_ms / 1000.0 / stats.audio_s, kRtf)]++;
+    if (have_stats && !stream) c.total_ms[bucket_from(stats.total_ms, kTotalMs)]++;
     if (have_stats && stats.coreml) c.synth_neural_engine++;
 }
 
@@ -681,74 +839,20 @@ void error(const char * function, neutts_status status) {
 }
 
 std::string take_report() {
-    Counts      c;
-    std::string backbone, decoder;
-    int         threads;
+    Taken t;
     {
         State &                     st = state();
         std::lock_guard<std::mutex> lock(st.mu);
         if (!st.counts.any()) return "";
-        c = st.counts;
+        t.c       = st.counts;
         st.counts = Counts();
-        backbone  = st.backbone;
-        decoder   = st.decoder;
-        threads   = st.threads;
+        t.backbone = st.backbone;
+        t.decoder  = st.decoder;
+        t.threads  = st.threads;
+        t.cpu      = st.cpu;
     }
-    // NEUTTS_TELEMETRY_FIELDS: 1 adoption; 2 adoption, speed and errors; 3 all (README.md, "Telemetry").
     static const std::string kApp = app_id();
-    static const std::string kOs = kFields >= 3 ? os_version() : "", kDevice = kFields >= 3 ? device_model() : "",
-                             kSoc = kFields >= 3 ? soc() : "";
-    static const int kRam = kFields >= 3 ? ram_gb() : 0;
-
-    Json j;
-    j.num("schema", 1);
-    j.str("day", utc_day());
-    j.str("sdk_version", neutts_version());
-    j.str("build", NEUTTS_BUILD_KIND);
-    if (kFields >= 3) j.str("commit", NEUTTS_COMMIT);
-    j.str("wrapper", "c");
-    j.str("app_id", kApp);
-    j.str("platform", platform());
-    if (!kOs.empty()) j.str("os_version", kOs);
-    if (!kDevice.empty()) j.str("device_model", kDevice);
-    if (!kSoc.empty()) j.str("soc", kSoc);
-    if (kFields >= 2) {
-        j.str("arch", arch());
-        j.str("cpu_path", cpu_path());
-    }
-    if (kRam > 0) j.num("ram_gb", kRam);
-    if (kFields >= 3 && threads > 0) j.num("threads", threads);
-    if (kFields >= 3 && !backbone.empty()) {
-        const ModelInfo b = model_info(backbone);
-        if (!b.name.empty()) j.str("model", b.name);
-        if (!b.quant.empty()) j.str("model_quant", b.quant);
-        j.str("backbone_hash", b.hash);
-        j.str("decoder_hash", model_info(decoder).hash);
-    }
-    j.num("model_opens", c.model_opens);
-    j.num("synth_oneshot", c.synth_oneshot);
-    j.num("synth_stream", c.synth_stream);
-    if (kFields >= 3) {
-        j.num("synth_neural_engine", c.synth_neural_engine);
-        j.num("voices_created", c.voices_created);
-        j.num("word_timings", c.word_timings);
-        j.num("chars_total", c.chars_total);
-        j.arr("text_length", c.text_length);
-    }
-    if (kFields >= 2) j.obj("languages", c.languages);
-    if (kFields >= 3) {
-        j.obj("unsupported_languages", c.unsupported);
-        std::map<std::string, long long> voices;
-        for (const auto & kv : c.voice_paths) voices[voice_key(kv.first)] += kv.second;
-        j.obj("voices", voices);
-    }
-    if (kFields >= 2) {
-        j.arr("first_audio_ms", c.first_audio_ms);
-        j.arr("rtf", c.rtf);
-    }
-    if (kFields >= 3) j.arr("model_open_ms", c.model_open_ms);
-    if (kFields >= 2) j.obj("errors", c.errors);
-    return j.done();
+    return report_json(t, kApp);
 }
 
 }  // namespace telemetry

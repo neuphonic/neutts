@@ -649,10 +649,188 @@ std::vector<std::string> split_sentences(const std::string & text) {
     return out;
 }
 
+std::vector<std::string> split_clauses(const std::string & text) {
+    static const char * const ends[] = {",", ";", ":", "\xe3\x80\x81", "\xef\xbc\x8c", "\xef\xbc\x9b", "\xef\xbc\x9a"};
+    std::vector<std::string> out;
+    std::string cur;
+    for (const std::string & u : minitts::whitespace_units(text)) {
+        cur += (cur.empty() ? "" : " ") + u;
+        for (const char * c : ends) {
+            const size_t k = std::strlen(c);
+            if (u.size() >= k && u.compare(u.size() - k, k, c) == 0) {
+                out.push_back(cur);
+                cur.clear();
+                break;
+            }
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+void append_part(mtts_result & all, const mtts_result & one, int sr, bool first) {
+    mtts_stats & m = all.stats;
+    const double at = all.audio.size() / (double) sr;
+    all.audio.insert(all.audio.end(), one.audio.begin(), one.audio.end());
+    for (size_t w = 0; w < one.words.size(); ++w) {
+        all.words.push_back(one.words[w]);
+        all.times.emplace_back(one.times[w].first + at, one.times[w].second + at);
+    }
+    all.stream.insert(all.stream.end(), one.stream.begin(), one.stream.end());
+    all.frames.insert(all.frames.end(), one.frames.begin(), one.frames.end());
+    all.frame_dim = one.frame_dim;
+    all.chunks += one.chunks;
+    const mtts_stats & os = one.stats;
+    if (first) {
+        all.ttfa_ms = one.ttfa_ms;
+        all.ttfa_prefill_ms = one.ttfa_prefill_ms;
+        all.ttfa_word_ms = one.ttfa_word_ms;
+        all.ttfa_steps_ms = one.ttfa_steps_ms;
+        all.ttfa_decode_ms = one.ttfa_decode_ms;
+        m.trimmed_s = os.trimmed_s;
+        m.ended = os.ended;
+    }
+    m.frames += os.frames;
+    m.frame_cap += os.frame_cap;
+    m.ended = m.ended && os.ended;
+    m.words_placed += os.words_placed;
+    m.words += os.words;
+    m.violations += os.violations;
+    m.gen_ms += os.gen_ms;
+    m.decode_ms += os.decode_ms;
+}
+
+struct LongText {
+    const char * iso;
+    double above, part;
+};
+constexpr LongText LONG_TEXT[] = {{"zh", 19.0, 15.0}, {"ja", 26.5, 20.0}};
+
+std::vector<std::string> long_text_parts(const mtts_engine & e, const mtts_voice & v, const Request & whole,
+                                         const char * text, const char * language) {
+    const std::string iso = iso_of(language);
+    const LongText * lt = nullptr;
+    for (const LongText & l : LONG_TEXT)
+        if (iso == l.iso) lt = &l;
+    const double fps = e.dec->sample_rate() / (double) e.dec->samples_per_frame();
+    if (!lt || whole.p.typical_frames <= lt->above * fps) return {};
+    auto seconds = [&](const std::string & s) {
+        try {
+            return make_request(e, v, s.c_str(), language).p.typical_frames / fps;
+        } catch (const NoWords &) {
+            return 0.0;
+        }
+    };
+
+    std::vector<std::string> pieces;
+    std::vector<double> len;
+    double sum = 0;
+    auto add = [&](const std::string & s, double t) {
+        pieces.push_back(s);
+        len.push_back(t);
+        sum += t;
+    };
+    for (const std::string & s : split_sentences(text)) {
+        const double t = seconds(s);
+        if (t <= lt->above) {
+            add(s, t);
+            continue;
+        }
+        for (const std::string & c : split_clauses(s)) {
+            const double tc = seconds(c);
+            if (tc <= lt->above) {
+                add(c, tc);
+                continue;
+            }
+            const std::vector<std::string> u = minitts::whitespace_units(c);
+            const size_t m = std::min(u.size(), (size_t) std::ceil(tc / lt->part));
+            for (size_t j = 0; j < m; ++j) {
+                std::string r;
+                for (size_t i = j * u.size() / m; i < (j + 1) * u.size() / m; ++i) r += (r.empty() ? "" : " ") + u[i];
+                add(r, seconds(r));
+            }
+        }
+    }
+    if (pieces.size() < 2 || sum <= 0) return {};
+
+    const int n = std::max(1, (int) std::ceil(sum / lt->part));
+    std::vector<std::string> parts;
+    double at = 0;
+    int cur = -1;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+        const int k = std::min(n - 1, (int) ((at + len[i] / 2) * n / sum));
+        if (k != cur) parts.push_back(pieces[i]);
+        else parts.back() += " " + pieces[i];
+        cur = k;
+        at += len[i];
+    }
+    return parts;
+}
+
+const Request * within_budget(const Request & q, int budget, size_t samples, int spf, std::optional<Request> & lowered) {
+    const int left = budget - (int) ((samples + spf - 1) / spf);
+    if (budget <= 0 || q.p.max_frames <= left) return &q;
+    if (left < 50) return nullptr;
+    lowered = q;
+    lowered->p.max_frames = left;
+    return &*lowered;
+}
+
+void synthesize_request(mtts_engine & e, const mtts_voice & v, const Request & q, uint64_t seed, mtts_result & res) {
+    const minitts::Decoder & dec = *e.dec;
+    minitts::Generator & gen = *e.gen;
+    minitts::NativeDraws draws(seed);
+    minitts::Result r = gen.generate(q.p, v.voice, draws);
+    const auto t2 = clk::now();
+    const int spf = dec.samples_per_frame(), sr = dec.sample_rate();
+    std::vector<float> audio((size_t) r.frames * spf);
+    const size_t cut = lead_cut(e.trim, r.units.empty() ? 0.0 : r.units[0].first, audio.size(), sr);
+    if (r.frames) {
+        minitts::Decoder::State s = v.warm;
+        std::vector<float> y((size_t) r.frames * 512), in((size_t) r.frames * 512);
+
+        gen.output_y(r.x.data(), r.frames, y.data(), true);
+        dec.latent_in(gen.compute(), y.data(), r.frames, nullptr, in.data());
+
+        dec.decode_frames(gen.compute(), s, in.data(), r.frames, audio.data(), e.chunk, lead_skip() ? (int64_t) cut : 0);
+    }
+    res.audio.assign(audio.begin() + (std::ptrdiff_t) cut, audio.end());
+    fill_result(res, r, q, e.model->hp.xdim, cut, sr);
+    res.stats.prefill_ms = r.prefill_ms;
+    res.stats.gen_ms = r.gen_ms;
+    res.stats.decode_ms = ms(t2, clk::now());
+}
+
+void synthesize_parts(mtts_engine & e, const mtts_voice & v, const std::vector<std::string> & parts,
+                      const char * language, uint64_t seed, mtts_result & res) {
+    const int sr = e.dec->sample_rate(), budget = e.model->settings.max_frames_cap;
+    double prefill_ms = 0;
+    bool first = true;
+    for (const std::string & part : parts) {
+        std::optional<Request> q, lowered;
+        try {
+            q = make_request(e, v, part.c_str(), language);
+        } catch (const NoWords &) {
+            continue;
+        }
+        const Request * in = within_budget(*q, budget, res.audio.size(), e.dec->samples_per_frame(), lowered);
+        if (!in) {
+            res.stats.ended = 0;
+            break;
+        }
+        mtts_result one;
+        synthesize_request(e, v, *in, seed, one);
+        append_part(res, one, sr, first);
+        prefill_ms += one.stats.prefill_ms;
+        first = false;
+    }
+    if (first) throw Error(MTTS_ERR_INVALID_ARG, "the text has no word to speak");
+    res.stats.prefill_ms = prefill_ms;
+}
+
 void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<std::string> & parts,
                       const char * language, uint64_t seed, const mtts_stream_options & o, mtts_audio_fn on_audio,
-                      mtts_word_fn on_word, void * user, std::unique_ptr<mtts_result> & res) {
-    std::lock_guard<std::mutex> lock(e.mu);
+                      mtts_word_fn on_word, void * user, std::unique_ptr<mtts_result> & res, int budget) {
     const minitts::Model & model = *e.model;
     minitts::Generator & gen = *e.gen;
     const auto t0 = clk::now();
@@ -685,7 +863,13 @@ void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<s
     for (size_t k = k0; k < parts.size(); ++k) {
         gen.wait_next();
         if (!request(k)) continue;
-        const Request & q = *qs[k];
+        std::optional<Request> lowered;
+        const Request * in = within_budget(*qs[k], budget, res->audio.size(), e.dec->samples_per_frame(), lowered);
+        if (!in) {
+            m.ended = 0;
+            break;
+        }
+        const Request & q = *in;
         const clk::time_point tk = first ? t0 : clk::now(), tq = first ? t1 : tk;
         Streamer s(e, v, q.p, o, on_audio, user, tk, on_word, (int) res->words.size(), res->audio.size() / (double) sr);
         if (k + 1 < parts.size()) gen.set_next([&request, k] { return request(k + 1); }, &v.voice);
@@ -698,35 +882,8 @@ void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<s
         one.audio = s.audio(cut);
         fill_result(one, r, q, model.hp.xdim, cut, sr);
         s.stats(one, r);
-        const double at = res->audio.size() / (double) sr;
-        res->audio.insert(res->audio.end(), one.audio.begin(), one.audio.end());
-        for (size_t w = 0; w < one.words.size(); ++w) {
-            res->words.push_back(one.words[w]);
-            res->times.emplace_back(one.times[w].first + at, one.times[w].second + at);
-        }
-        res->stream.insert(res->stream.end(), one.stream.begin(), one.stream.end());
-        res->frames.insert(res->frames.end(), one.frames.begin(), one.frames.end());
-        res->frame_dim = one.frame_dim;
-        res->chunks += one.chunks;
-        const mtts_stats & os = one.stats;
-        if (first) {
-            res->ttfa_ms = one.ttfa_ms;
-            res->ttfa_prefill_ms = one.ttfa_prefill_ms;
-            res->ttfa_word_ms = one.ttfa_word_ms;
-            res->ttfa_steps_ms = one.ttfa_steps_ms;
-            res->ttfa_decode_ms = one.ttfa_decode_ms;
-            m.trimmed_s = os.trimmed_s;
-            m.ended = os.ended;
-        }
+        append_part(*res, one, sr, first);
         first = false;
-        m.frames += os.frames;
-        m.frame_cap += os.frame_cap;
-        m.ended = m.ended && os.ended;
-        m.words_placed += os.words_placed;
-        m.words += os.words;
-        m.violations += os.violations;
-        m.gen_ms += os.gen_ms;
-        m.decode_ms += os.decode_ms;
         prefill_ms += r.prefill_ms;
         if (s.stopped()) break;
     }
@@ -767,7 +924,9 @@ int cores_above_slow() {
 }
 
 static_assert(MTTS_VOICE_SHORT == minitts::VOICE_SHORT && MTTS_VOICE_LONG == minitts::VOICE_LONG &&
-                  MTTS_VOICE_EDGE_NOISE == minitts::VOICE_EDGE_NOISE && MTTS_VOICE_TIMING == minitts::VOICE_TIMING,
+                  MTTS_VOICE_EDGE_NOISE == minitts::VOICE_EDGE_NOISE && MTTS_VOICE_TIMING == minitts::VOICE_TIMING &&
+                  MTTS_VOICE_TRANSCRIPT == minitts::VOICE_TRANSCRIPT && MTTS_VOICE_NOISY == minitts::VOICE_NOISY &&
+                  MTTS_VOICE_PHONE == minitts::VOICE_PHONE && MTTS_VOICE_ECHO == minitts::VOICE_ECHO,
               "the warnings' bits");
 
 }
@@ -1029,6 +1188,12 @@ int mtts_engine_supports_language(const mtts_engine * engine, const char * langu
 }
 
 mtts_status mtts_voice_open(mtts_engine * engine, const char * mtv_path, const char * transcript, mtts_voice ** out_voice) {
+    return mtts_voice_open_ex(engine, mtv_path, transcript, out_voice, nullptr);
+}
+
+mtts_status mtts_voice_open_ex(mtts_engine * engine, const char * mtv_path, const char * transcript, mtts_voice ** out_voice,
+                               uint32_t * out_warnings) {
+    if (out_warnings) *out_warnings = 0;
     if (!out_voice) return fail(MTTS_ERR_INVALID_ARG, "out_voice is NULL");
     *out_voice = nullptr;
     if (!engine) return fail(MTTS_ERR_INVALID_ARG, "engine is NULL");
@@ -1048,6 +1213,13 @@ mtts_status mtts_voice_open(mtts_engine * engine, const char * mtv_path, const c
         gen.x_of_y(voice.y.data(), voice.frames, voice.x.data());
         gen.prepare(voice);
         v->units = minitts::whitespace_units(minitts::quote_map(transcript));
+        if (out_warnings) {
+            const auto timed = std::count_if(voice.stream.begin(), voice.stream.end(),
+                                             [](int32_t c) { return c >= minitts::START0 && c < minitts::END0; });
+            const auto words = std::count_if(v->units.begin(), v->units.end(),
+                                             [](const std::string & u) { return !minitts::is_nonspeech(u); });
+            if (timed != words) *out_warnings = MTTS_VOICE_TRANSCRIPT;
+        }
 
         const int warm = std::min(72, voice.frames);
         std::vector<float> warm_in((size_t) warm * 512);
@@ -1132,41 +1304,21 @@ mtts_status mtts_synthesize(mtts_engine * engine, const mtts_voice * voice, cons
     std::unique_ptr<mtts_result> res;
     const mtts_status st = guarded(MTTS_ERR_INTERNAL, [&] {
         std::lock_guard<std::mutex> lock(engine->mu);
-        const minitts::Model & model = *engine->model;
         const minitts::Decoder & dec = *engine->dec;
         minitts::Generator & gen = *engine->gen;
         const auto t0 = clk::now();
         const Request q = make_request(*engine, *voice, text, language);
         const auto t1 = clk::now();
-        minitts::NativeDraws draws(seed);
-        minitts::Result r = gen.generate(q.p, voice->voice, draws);
-        const auto t2 = clk::now();
-
         res = std::make_unique<mtts_result>();
-        const int spf = dec.samples_per_frame(), sr = dec.sample_rate();
-        std::vector<float> audio((size_t) r.frames * spf);
-        const size_t cut = lead_cut(engine->trim, r.units.empty() ? 0.0 : r.units[0].first, audio.size(), sr);
-        if (r.frames) {
-            minitts::Decoder::State s = voice->warm;
-            std::vector<float> y((size_t) r.frames * 512), in((size_t) r.frames * 512);
-
-            gen.output_y(r.x.data(), r.frames, y.data(), true);
-            dec.latent_in(gen.compute(), y.data(), r.frames, nullptr, in.data());
-
-            dec.decode_frames(gen.compute(), s, in.data(), r.frames, audio.data(), engine->chunk,
-                              lead_skip() ? (int64_t) cut : 0);
-        }
-        res->audio.assign(audio.begin() + (std::ptrdiff_t) cut, audio.end());
-        fill_result(*res, r, q, model.hp.xdim, cut, sr);
+        const std::vector<std::string> parts = long_text_parts(*engine, *voice, q, text, language);
+        if (parts.size() > 1) synthesize_parts(*engine, *voice, parts, language, seed, *res);
+        else synthesize_request(*engine, *voice, q, seed, *res);
         const auto t3 = clk::now();
 
         mtts_stats & s = res->stats;
         s.tokenize_ms = ms(t0, t1);
-        s.prefill_ms = r.prefill_ms;
-        s.gen_ms = r.gen_ms;
-        s.decode_ms = ms(t2, t3);
         s.total_ms = ms(t0, t3);
-        s.audio_s = res->audio.size() / (double) sr;
+        s.audio_s = res->audio.size() / (double) dec.sample_rate();
         s.mem_mb = neurun::memory_now_mb();
         s.peak_mb = neurun::memory_peak_mb();
         s.coreml = gen.coreml_on() || dec.coreml_on();
@@ -1209,7 +1361,8 @@ mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mtts_voice 
         const std::vector<std::string> parts = split_sentences(text);
         if (parts.size() > 1) {
             const mtts_status st = guarded(MTTS_ERR_INTERNAL, [&] {
-                stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_word, user, res);
+                std::lock_guard<std::mutex> lock(engine->mu);
+                stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_word, user, res, 0);
             });
             warm_from_now(*engine, false);
             if (st == MTTS_OK) *out_result = res.release();
@@ -1223,6 +1376,11 @@ mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mtts_voice 
         const auto t0 = clk::now();
         const Request q = make_request(*engine, *voice, text, language);
         const auto t1 = clk::now();
+        if (const std::vector<std::string> parts = long_text_parts(*engine, *voice, q, text, language); parts.size() > 1) {
+            stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_word, user, res,
+                             model.settings.max_frames_cap);
+            return;
+        }
         Streamer s(*engine, *voice, q.p, o, on_audio, user, t0, on_word);
         minitts::NativeDraws draws(seed);
         minitts::Result r = gen.generate(q.p, voice->voice, draws, false, nullptr, 0, &s);
