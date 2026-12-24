@@ -1,4 +1,4 @@
-import json
+import math
 import os
 import random
 import subprocess
@@ -13,6 +13,7 @@ import re
 import warnings
 from neucodec import NeuCodec, DistillNeuCodec
 from transformers import AutoTokenizer, AutoModelForCausalLM
+from . import _hub
 from .phonemizers import BasePhonemizer, CUSTOM_PHONEMIZERS
 
 BACKBONE_LANGUAGE_MAP = {
@@ -37,6 +38,10 @@ BACKBONE_LANGUAGE_MAP = {
     "neuphonic/neutts-nano-spanish-q8-gguf": "es",
 }
 
+_PERTH_MIN = 769  # samples: Perth fails on shorter audio
+_MIN_SECONDS_PER_CHARACTER = 0.01  # speech takes several times longer
+
+_CGROUP = Path("/sys/fs/cgroup")
 
 _QUOTE_MAP = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
@@ -56,7 +61,31 @@ def _torch_device(device, param):
     return torch.device(device)
 
 
-def _n_perf_cores() -> int:
+def _cpu_quota() -> int | None:
+    """The CPUs a container's limit (docker --cpus, a Kubernetes limit) allows, if it has one."""
+    for names in (["cpu.max"], ["cpu/cpu.cfs_quota_us", "cpu/cpu.cfs_period_us"]):  # cgroup v2, v1
+        try:
+            quota, period = " ".join((_CGROUP / name).read_text() for name in names).split()
+            return math.ceil(int(quota) / int(period)) if int(quota) > 0 else None
+        except (OSError, ValueError):  # no such file, or "max": no limit
+            continue
+    return None
+
+
+def _usable_cpus() -> int:
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 2
+
+
+def _n_threads() -> tuple[int, int]:
+    """llama.cpp's threads for generation and for reading the prompt."""
+    cpus = _usable_cpus()
+    limit = _cpu_quota() or cpus
+    return min(_n_perf_cores(cpus), limit), min(cpus, limit)
+
+
+def _n_perf_cores(cpus: int) -> int:
     # On Apple silicon, keep generation threads off the efficiency cores.
     if sys.platform == "darwin":
         try:
@@ -65,7 +94,7 @@ def _n_perf_cores() -> int:
             )
         except (subprocess.CalledProcessError, ValueError, FileNotFoundError):
             pass
-    return max((os.cpu_count() or 2) // 2, 1)
+    return max(cpus // 2, 1)
 
 
 def _load_watermarker():
@@ -74,10 +103,12 @@ def _load_watermarker():
             import pkg_resources  # noqa: F401
         except ModuleNotFoundError:
             # resemble-perth 1.0.1 needs pkg_resources, removed from recent setuptools
+            import importlib.machinery
             import importlib.resources
             import types
 
             shim = types.ModuleType("pkg_resources")
+            shim.__spec__ = importlib.machinery.ModuleSpec("pkg_resources", None)
             shim.resource_filename = lambda package, resource: str(
                 importlib.resources.files(package) / resource
             )
@@ -135,7 +166,16 @@ class NeuTTS:
         codec_device="cpu",
         language=None,
         seed=None,
+        backbone_revision=None,
+        codec_revision=None,
     ):
+        """
+        backbone_revision and codec_revision name the branch, tag or commit of the Hugging Face
+        repo to download, such as "main" for the newest files. None: the one this version of the
+        package was released with.
+        """
+        if "neutts-mini" in backbone_repo.lower():
+            raise ValueError(f"'{backbone_repo}' runs on its own runtime: use NeuTTSMini instead.")
 
         # Consts
         self.sample_rate = 24_000
@@ -156,13 +196,13 @@ class NeuTTS:
 
         self._seed = seed
 
-        self._load_backbone(backbone_repo, backbone_device)
+        self._load_backbone(backbone_repo, backbone_device, backbone_revision)
 
         if self.input_format == "phonemes":
             print("Loading phonemizer...")
             self._load_phonemizer(language, backbone_repo)
 
-        self._load_codec(codec_repo, codec_device)
+        self._load_codec(codec_repo, codec_device, codec_revision)
 
         # Load watermarker (optional)
         self.watermarker = _load_watermarker()
@@ -198,7 +238,7 @@ class NeuTTS:
         else:
             self.phonemizer = BasePhonemizer(language_code=language)
 
-    def _load_backbone(self, backbone_repo, backbone_device):
+    def _load_backbone(self, backbone_repo, backbone_device, revision=None):
         print(f"Loading backbone from: {backbone_repo} on {backbone_device} ...")
 
         if backbone_repo.lower().endswith("gguf"):
@@ -213,24 +253,23 @@ class NeuTTS:
                 ) from e
 
             use_gpu = backbone_device.lower() != "cpu"
+            n_threads, n_threads_batch = _n_threads()
             gguf_kwargs = dict(
                 verbose=False,
                 n_gpu_layers=-1 if use_gpu else 0,
                 n_ctx=self.max_context,
                 n_batch=512,
                 n_ubatch=512,
-                n_threads=_n_perf_cores(),
-                n_threads_batch=os.cpu_count(),
+                n_threads=n_threads,
+                n_threads_batch=n_threads_batch,
                 use_mlock=True,
                 flash_attn=use_gpu,
                 seed=self._seed,
             )
-            if os.path.isfile(backbone_repo):
-                self.backbone = Llama(model_path=backbone_repo, **gguf_kwargs)
-            else:
-                self.backbone = Llama.from_pretrained(
-                    repo_id=backbone_repo, filename="*.gguf", **gguf_kwargs
-                )
+            model_path = backbone_repo
+            if not os.path.isfile(model_path):
+                model_path = _hub.download_gguf(backbone_repo, revision)
+            self.backbone = Llama(model_path=model_path, **gguf_kwargs)
 
             self._is_quantized_model = True
             self.input_format = self.backbone.metadata.get("neuphonic.input_format")
@@ -246,65 +285,23 @@ class NeuTTS:
 
         else:
             device = _torch_device(backbone_device, "backbone_device")
-            self.tokenizer = AutoTokenizer.from_pretrained(backbone_repo)
+            revision = _hub.pinned(backbone_repo, revision)
+            self.tokenizer = AutoTokenizer.from_pretrained(backbone_repo, revision=revision)
             self.backbone = AutoModelForCausalLM.from_pretrained(
-                backbone_repo, dtype=torch.bfloat16
+                backbone_repo, revision=revision, dtype=torch.bfloat16
             ).to(device)
             neuphonic_cfg = getattr(self.backbone.config, "neuphonic", None) or {}
             self.input_format = neuphonic_cfg.get("input_format", "phonemes")
             self._supported_emotions = neuphonic_cfg.get("supported_emotions")
 
-    def _load_codec(self, codec_repo, codec_device):
+    def _load_codec(self, codec_repo, codec_device, revision=None):
 
         print(f"Loading codec from: {codec_repo} on {codec_device} ...")
-        valid_codec_repos = (
-            "neuphonic/neucodec",
-            "neuphonic/distill-neucodec",
-            "neuphonic/neucodec-onnx-decoder",
-            "neuphonic/neucodec-onnx-decoder-int8",
-        )
-
         if os.path.isdir(codec_repo):
-            config_path = os.path.join(codec_repo, "config.json")
-            codec_repo_name = os.path.basename(os.path.normpath(codec_repo)).lower()
+            self._load_local_codec(codec_repo, codec_device)
+            return
 
-            if os.path.isfile(os.path.join(codec_repo, "decoder.onnx")):
-                if codec_device != "cpu":
-                    raise ValueError("Onnx decoder only currently runs on CPU.")
-
-                try:
-                    from neucodec import NeuCodecOnnxDecoder
-                except ImportError as e:
-                    raise ImportError(
-                        "Failed to import the onnx decoder."
-                        " Ensure you have onnxruntime installed as well as neucodec >= 0.0.4."
-                    ) from e
-
-                self.codec = NeuCodecOnnxDecoder.from_pretrained(codec_repo)
-                self._is_onnx_codec = True
-                return
-
-            architectures = []
-            if os.path.isfile(config_path):
-                with open(config_path, "r") as f:
-                    config = json.load(f)
-                architectures = [
-                    architecture.lower()
-                    for architecture in config.get("architectures", [])
-                    if isinstance(architecture, str)
-                ]
-
-            codec_hints = [codec_repo_name, *architectures]
-
-            if any("distillneucodec" in hint or "distill-neucodec" in hint for hint in codec_hints):
-                self.codec = DistillNeuCodec.from_pretrained(codec_repo)
-                self.codec.eval().to(_torch_device(codec_device, "codec_device"))
-                return
-
-            if any("neucodec" in hint for hint in codec_hints):
-                self.codec = NeuCodec.from_pretrained(codec_repo)
-                self.codec.eval().to(_torch_device(codec_device, "codec_device"))
-                return
+        revision = _hub.pinned(codec_repo, revision)
 
         if "onnx" in codec_repo:
             if codec_device != "cpu":
@@ -324,29 +321,53 @@ class NeuTTS:
                 "neuphonic/neucodec-onnx-decoder",
                 "neuphonic/neucodec-onnx-decoder-int8",
             ):
-                self.codec = NeuCodecOnnxDecoder.from_pretrained(codec_repo)
+                self.codec = NeuCodecOnnxDecoder.from_pretrained(codec_repo, revision=revision)
             else:
                 raise ValueError(
                     "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
                     " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
-                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder."
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder"
+                    " or a codec's folder."
                 )
             self._is_onnx_codec = True
             return
 
         match codec_repo:
             case "neuphonic/neucodec":
-                self.codec = NeuCodec.from_pretrained(codec_repo)
+                self.codec = NeuCodec.from_pretrained(codec_repo, revision=revision)
                 self.codec.eval().to(_torch_device(codec_device, "codec_device"))
             case "neuphonic/distill-neucodec":
-                self.codec = DistillNeuCodec.from_pretrained(codec_repo)
+                self.codec = DistillNeuCodec.from_pretrained(codec_repo, revision=revision)
                 self.codec.eval().to(_torch_device(codec_device, "codec_device"))
             case _:
                 raise ValueError(
-                    "Invalid codec repo! Must be one of: "
-                    f"{', '.join(valid_codec_repos)}, a local path to a .onnx decoder,"
-                    " or a local codec directory."
+                    "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
+                    " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder"
+                    " or a codec's folder."
                 )
+
+    def _load_local_codec(self, folder, codec_device):
+        """Load a codec from the folder its Hugging Face repo was downloaded to."""
+        onnx_path = os.path.join(folder, "model.onnx")
+        if os.path.isfile(onnx_path):
+            self._load_codec(onnx_path, codec_device)
+            return
+
+        weights_path = os.path.join(folder, "pytorch_model.bin")
+        if not os.path.isfile(weights_path):
+            raise ValueError(
+                f"No codec in '{folder}': it must hold model.onnx or pytorch_model.bin."
+            )
+
+        # neucodec's from_pretrained only takes repo names, so load the weights as it does
+        device = _torch_device(codec_device, "codec_device")
+        weights = torch.load(weights_path, map_location="cpu", weights_only=True)
+        # A cached snapshot's folder is named by commit: tell the codecs apart by their layers
+        codec_class = DistillNeuCodec if "fc_sq_prior.weight" in weights else NeuCodec
+        self.codec = codec_class(self.sample_rate, self.hop_length)
+        self.codec.load_state_dict(weights, strict=False)
+        self.codec.eval().to(device)
 
     def infer(
         self,
@@ -382,13 +403,8 @@ class NeuTTS:
 
         # Decode
         wav = self._decode(output_str)
-        watermarked_wav = (
-            wav
-            if self.watermarker is None
-            else self.watermarker.apply_watermark(wav, sample_rate=24_000)
-        )
-
-        return watermarked_wav
+        self._check_length(text, len(wav))
+        return self._watermark(wav)
 
     def infer_stream(
         self,
@@ -424,7 +440,9 @@ class NeuTTS:
     def _call_seed(self) -> int:
         # A fixed seed pins every call; otherwise each call draws a fresh seed.
         # The print makes any unseeded take recoverable by passing its seed.
-        seed = self._seed if self._seed is not None else random.randint(0, 2**32)
+        if self._seed is not None:
+            return self._seed
+        seed = random.randint(0, 2**32)
         print(f"Using seed {seed}")
         return seed
 
@@ -468,8 +486,24 @@ class NeuTTS:
                     recon = self.codec.decode_code(codes).cpu().numpy()
 
             return recon[0, 0, :]
-        else:
-            raise ValueError("No valid speech tokens found in the output.")
+        return np.zeros(0, dtype=np.float32)
+
+    def _check_length(self, text: str, n_samples: int) -> None:
+        seconds = n_samples / self.sample_rate
+        if seconds < max(0.1, _MIN_SECONDS_PER_CHARACTER * len(text.strip())):
+            warnings.warn(
+                f"The model stopped early: {seconds:.2f} s of audio for {len(text)} characters of "
+                "text. Generate it again, with another seed if you set one.",
+                stacklevel=3,
+            )
+
+    def _watermark(self, wav: np.ndarray) -> np.ndarray:
+        if self.watermarker is None or len(wav) == 0:
+            return wav
+        if len(wav) >= _PERTH_MIN:
+            return self.watermarker.apply_watermark(wav, sample_rate=24_000)
+        padded = np.pad(wav, (0, _PERTH_MIN - len(wav)))
+        return self.watermarker.apply_watermark(padded, sample_rate=24_000)[: len(wav)]
 
     def _to_phones(self, text: str) -> str:
         phones = self.phonemizer.phonemize([text])
@@ -654,11 +688,7 @@ class NeuTTS:
                 )
                 curr_codes = token_cache[tokens_start:tokens_end]
                 recon = self._decode("".join(curr_codes))
-                recon = (
-                    recon
-                    if self.watermarker is None
-                    else self.watermarker.apply_watermark(recon, sample_rate=24_000)
-                )
+                recon = self._watermark(recon)
                 recon = recon[sample_start:sample_end]
                 audio_cache.append(recon)
 
@@ -685,14 +715,13 @@ class NeuTTS:
             ) * self.hop_length
             curr_codes = token_cache[tokens_start:]
             recon = self._decode("".join(curr_codes))
-            recon = (
-                recon
-                if self.watermarker is None
-                else self.watermarker.apply_watermark(recon, sample_rate=24_000)
-            )
+            recon = self._watermark(recon)
             recon = recon[sample_start:]
             audio_cache.append(recon)
 
             processed_recon = _linear_overlap_add(audio_cache, stride=self.streaming_stride_samples)
             processed_recon = processed_recon[n_decoded_samples:]
             yield processed_recon
+
+        n_generated = sum("<|speech_" in token for token in token_cache[len(ref_codes) :])
+        self._check_length(input_text, n_generated * self.hop_length)

@@ -1,8 +1,23 @@
 # Examples
 
+The models download from Hugging Face the first time they run. Accept the terms on each model's page (for NeuTTS-Air,
+NeuTTS-Nano and NeuTTS-2E, also on [NeuCodec's](https://huggingface.co/neuphonic/neucodec)), then log in with
+`hf auth login` or set `HF_TOKEN` to a [token](https://huggingface.co/settings/tokens) with read access.
+
+### NeuTTS Mini 1
+
+```bash
+python -m examples.basic_example_mini \
+  --input_text "Hallo, wie geht es dir?" \
+  --speaker lena \
+  --language de
+```
+
+Add `--stream` to make the audio in pieces, or `--backbone` with a folder that holds the model's files.
+
 ### GGUF Backbones
 
-To run the model with `llama-cpp-python` in GGUF format, select a GGUF backbone when intializing the example script.
+To run the model with `llama-cpp-python` in GGUF format, select a GGUF backbone when initializing the example script.
 
 ```bash
 python -m examples.basic_example \
@@ -11,6 +26,28 @@ python -m examples.basic_example \
   --ref_text ./samples/jo.txt \
   --backbone neuphonic/neutts-nano-q4-gguf
 ```
+
+`pip install "neutts[all]"` adds `llama-cpp-python` and ONNX Runtime. For the best speed, build `llama-cpp-python` for your computer:
+
+**macOS, Apple silicon**
+
+```sh
+CMAKE_ARGS="-DGGML_METAL=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple" pip install "neutts[llama]" --force-reinstall --no-cache-dir
+```
+
+**Linux**, with OpenBLAS installed (`sudo apt-get install libopenblas-dev` on Ubuntu)
+
+```sh
+CMAKE_ARGS="-DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS" pip install "neutts[llama]" --force-reinstall --no-cache-dir
+```
+
+**Windows**, in PowerShell, with [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS/blob/develop/docs/install.md) installed
+
+```pwsh
+$env:CMAKE_ARGS="-DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS"; pip install "neutts[llama]" --force-reinstall --no-cache-dir
+```
+
+For a GPU, use the flags in the [llama-cpp-python guide](https://github.com/abetlen/llama-cpp-python/blob/main/README.md).
 
 ### Pre-encode a reference
 
@@ -26,10 +63,10 @@ Note that `basic_streaming_example.py` requires a pre-encoded reference. `basic_
 
 ### Minimal Latency Example
 
-To take advantage of encoding references ahead of time, we have a compiled the codec decoder into an [onnx graph](https://huggingface.co/neuphonic/neucodec-onnx-decoder) that enables inferencing NeuTTS without loading the encoder.
-This can be useful for running the model in resource-constrained environments where the encoder may add a large amount of extra latency/memory usage.
+To take advantage of encoding references ahead of time, we have compiled the codec decoder into an [onnx graph](https://huggingface.co/neuphonic/neucodec-onnx-decoder) that enables inferencing NeuTTS without loading the encoder.
+This helps in resource-constrained environments.
 
-To test the decoder, make sure you have installed ```onnxruntime``` and run the following:
+To test the decoder, `pip install "neutts[all]"` and run the following:
 
 ```bash
 python -m examples.basic_example \
@@ -42,9 +79,23 @@ python -m examples.basic_example \
 
 Since the onnx codec is decoder-only, this requires the pre-encoded reference (e.g. `samples/jo.pt`) to already exist alongside the wav.
 
+### Offline Usage
+
+`NeuTTS` also takes folders that hold the files of a model's Hugging Face repo, for both the backbone and the codec:
+
+```python
+tts = NeuTTS(
+    backbone_repo="/path/to/neutts-nano",
+    codec_repo="/path/to/neucodec-onnx-decoder",
+    language="en-us",
+)
+```
+
+A folder with a GGUF file needs the path of the file itself. The PyTorch codecs also load an encoder by name (`facebook/w2v-bert-2.0` for NeuCodec, `ntu-spml/distilhubert` for Distill-NeuCodec), which has to be in the Hugging Face cache already. The ONNX decoders need nothing else, but they can't encode a reference. Set `HF_HUB_OFFLINE=1` to stop any check for updates.
+
 ### Streaming Support
 
-To stream the model output in chunks, try out the `basic_streaming_example.py` example. For streaming, only the GGUF backbones are currently supported. Ensure you have `llama-cpp-python`, `onnxruntime` and `pyaudio` installed to run this example. `pyaudio` needs the PortAudio library on macOS and Linux:
+To stream the model output in chunks, try out the `basic_streaming_example.py` example. Streaming uses the GGUF backbones. Install `neutts[all]` and `pyaudio` to run this example. `pyaudio` needs the PortAudio library on macOS and Linux:
 
 ```bash
 # macOS
@@ -64,6 +115,8 @@ python -m examples.basic_streaming_example \
   --ref_text samples/jo.txt \
   --backbone neuphonic/neutts-nano-q4-gguf
 ```
+
+With a GGUF file of your own, also pass `--language` with its eSpeak language code, such as `en-us`.
 
 ### Emotional TTS (NeuTTS-2E)
 

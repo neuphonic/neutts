@@ -1,0 +1,4 @@
+{
+    global: Java_com_neuphonic_neutts_*;
+    local: *;
+};

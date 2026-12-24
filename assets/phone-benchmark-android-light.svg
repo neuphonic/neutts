@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 422" width="600" height="422" role="img" aria-labelledby="t d">
+<title id="t">NeuTTS Mini 1, Phonon 40M and Kokoro-82M on 43 Android phones</title>
+<desc id="d">Medians over 43 Android phones, December 2026. Lower is better. Time to first speech heard: NeuTTS Mini 1 47 ms, Phonon 40M 209 ms, Kokoro-82M 2,752 ms; Real-time factor: NeuTTS Mini 1 0.095, Phonon 40M 0.193, Kokoro-82M 1.081.</desc>
+<rect x="0.5" y="0.5" width="599" height="421" rx="14" fill="#ffffff" stroke="#d4d4d4"/>
+<text x="28" y="50" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="21" font-weight="500" letter-spacing="-0.5" fill="#111111">Speed on Android</text>
+<text x="28" y="76" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" fill="#666666">Lower is better. A slanted gap means the bar is cut short.</text>
+<text x="28" y="120" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#3f3f3f">Time to first speech heard (ms)</text>
+<text x="150" y="149.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">NeuTTS Mini 1</text>
+<rect x="162" y="134" width="60.3" height="20" rx="2" fill="#2563eb"/>
+<text x="230.3" y="149.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#111111">47</text>
+<text x="150" y="181.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">Phonon 40M</text>
+<rect x="162" y="166" width="267.2" height="20" rx="2" fill="#ea6a0a"/>
+<text x="437.2" y="181.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#111111">209</text>
+<text x="150" y="213.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">Kokoro-82M</text>
+<path d="M162 198h310l-6 20H162z" fill="#0d9488"/>
+<path d="M482 198H496v20H476z" fill="#0d9488"/>
+<text x="504.0" y="213.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#111111">2,752</text>
+<text x="28" y="262" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="500" fill="#3f3f3f">Real-time factor</text>
+<text x="150" y="291.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">NeuTTS Mini 1</text>
+<rect x="162" y="276" width="131.3" height="20" rx="2" fill="#2563eb"/>
+<text x="301.3" y="291.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#111111">0.095</text>
+<text x="150" y="323.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">Phonon 40M</text>
+<rect x="162" y="308" width="267.2" height="20" rx="2" fill="#ea6a0a"/>
+<text x="437.2" y="323.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#111111">0.193</text>
+<text x="150" y="355.0" text-anchor="end" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#3f3f3f">Kokoro-82M</text>
+<path d="M162 340h310l-6 20H162z" fill="#0d9488"/>
+<path d="M482 340H496v20H476z" fill="#0d9488"/>
+<text x="504.0" y="355.0" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" fill="#111111">1.081</text>
+<text x="28" y="396" font-family="'Jost', 'Jost Neu', 'Century Gothic', 'Futura', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" fill="#666666">Medians over 43 Android phones, December 2026</text>
+</svg>

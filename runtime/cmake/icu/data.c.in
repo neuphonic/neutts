@@ -1,0 +1,17 @@
+/* ICU's data, as the symbol its common library looks for. */
+#if defined(__APPLE__)
+#define SECTION ".section __TEXT,__const\n"
+#define SYMBOL "_icudt78_dat"
+#elif defined(_WIN32)
+#define SECTION ".section .rdata,\"dr\"\n"
+#define SYMBOL "icudt78_dat"
+#else
+#define SECTION ".section .rodata,\"a\"\n"
+#define SYMBOL "icudt78_dat"
+#endif
+
+__asm__(SECTION ".p2align 4\n.globl " SYMBOL "\n" SYMBOL ":\n.incbin \"@NEUTTS_ICU_DATA@\"\n"
+#if defined(__linux__) || defined(__ANDROID__)
+        ".type " SYMBOL ", %object\n.size " SYMBOL ", . - " SYMBOL "\n"
+#endif
+        ".text\n");

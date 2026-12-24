@@ -1,0 +1,26 @@
+{
+  "strategy": "additive",
+  "localeFilter": {
+    "filterType": "locale",
+    "includelist": ["en"],
+    "includeChildren": false,
+    "includeScripts": false
+  },
+  "featureFilters": {
+    "normalization": {
+      "filterType": "file-stem",
+      "includelist": ["nfkc"]
+    },
+    "locales_tree": "include",
+    "curr_tree": "include",
+    "curr_supplemental": "include",
+    "rbnf_tree": "include",
+    "misc": {
+      "filterType": "file-stem",
+      "includelist": [
+        "numberingSystems", "plurals", "pluralRanges",
+        "langInfo", "metadata", "icuver", "icustd"
+      ]
+    }
+  }
+}
