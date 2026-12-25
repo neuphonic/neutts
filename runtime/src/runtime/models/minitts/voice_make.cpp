@@ -9,6 +9,7 @@
 #include <complex>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -536,8 +537,20 @@ struct Timer {
     const std::string & iso;
     bool within;
 
+    mutable std::vector<float> last_y{}, last_latents{};
+    mutable std::vector<std::string> last_words{};
+    mutable int last_sr = 0;
+    mutable double last_match = 1;
+    mutable Spans last_spans{};
+
     Spans operator()(const std::vector<float> & y, int sr, const std::vector<std::string> & words,
                      std::vector<float> * latents = nullptr, double * match = nullptr) const {
+        if (!y.empty() && last_sr == sr && last_words == words && last_y.size() == y.size() &&
+            std::memcmp(last_y.data(), y.data(), y.size() * sizeof(float)) == 0) {
+            if (latents) *latents = last_latents;
+            if (match) *match = last_match;
+            return last_spans;
+        }
         const int esr = enc.sample_rate();
         const std::vector<float> pcm = resample(y.data(), y.size(), sr, esr);
         if (pcm.empty()) throw Refusal("the recording is silent");
@@ -557,8 +570,16 @@ struct Timer {
         const int frames = (int) (Y.size() / 512);
         std::vector<float> x((size_t) frames * m.hp.xdim);
         gen.x_of_y(Y.data(), frames, x.data());
-        Spans sp = attention_spans(m, gen, iso, words, x.data(), frames, dur, bounded ? &bound : nullptr, match);
-        if (latents) *latents = std::move(Y);
+        double fit = 1;
+        Spans sp = attention_spans(m, gen, iso, words, x.data(), frames, dur, bounded ? &bound : nullptr, &fit);
+        last_y = y;
+        last_words = words;
+        last_sr = sr;
+        last_match = fit;
+        last_spans = sp;
+        last_latents = std::move(Y);
+        if (latents) *latents = last_latents;
+        if (match) *match = fit;
         return sp;
     }
 };

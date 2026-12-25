@@ -161,6 +161,14 @@ MTTS_API mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mt
                                                   const mtts_stream_options * options, mtts_audio_fn on_audio,
                                                   mtts_word_fn on_word, void * user, mtts_result ** out_result);
 
+typedef void (*mtts_plan_fn)(int n, const char * const * texts, void * user);
+
+MTTS_API mtts_status mtts_synthesize_stream_plan(mtts_engine * engine, const mtts_voice * voice, const char * text,
+                                                 const char * language, uint64_t seed,
+                                                 const mtts_stream_options * options, mtts_audio_fn on_audio,
+                                                 mtts_plan_fn on_plan, mtts_word_fn on_word, void * user,
+                                                 mtts_result ** out_result);
+
 MTTS_API const float * mtts_result_samples(const mtts_result * result, size_t * out_n_samples);
 
 MTTS_API int mtts_result_word_count(const mtts_result * result);

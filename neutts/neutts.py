@@ -1,9 +1,14 @@
+import atexit
+import ctypes
 import math
 import os
 import random
 import subprocess
 import sys
+import threading
+import time
 import unicodedata
+import weakref
 from typing import Generator
 from pathlib import Path
 import librosa
@@ -95,6 +100,52 @@ def _n_perf_cores(cpus: int) -> int:
         except (subprocess.CalledProcessError, ValueError, FileNotFoundError):
             pass
     return max(cpus // 2, 1)
+
+
+class _NativeCalls:
+    """
+    Held around calls into C++ (llama.cpp, PyTorch, ONNX Runtime). Python ends a background thread
+    that returns from C++ while it shuts down, and that can abort the whole process. So when the
+    program ends, such threads finish their current call and then wait here for Python to exit.
+    """
+
+    PAUSE = 5  # seconds; a program that is still running after it gets its threads back
+
+    def __init__(self):
+        self.running = set()
+        self.resume_at = None
+
+    def __enter__(self):
+        call = (os.getpid(), threading.get_ident())  # a forked process has none of these threads
+        self.running.add(call)  # before the check, so that pause() sees this call or stops it
+        if self.resume_at and threading.current_thread() is not threading.main_thread():
+            self.running.discard(call)
+            time.sleep(max(self.resume_at - time.monotonic(), 0))
+            self.running.add(call)
+
+    def __exit__(self, *_):
+        self.running.discard((os.getpid(), threading.get_ident()))
+
+    def pause(self):
+        self.resume_at = time.monotonic() + self.PAUSE
+        while time.monotonic() < self.resume_at:
+            if not any(pid == os.getpid() for pid, _ in list(self.running)):
+                break
+            time.sleep(0.002)
+
+
+_native_calls = _NativeCalls()
+_llamas = weakref.WeakSet()  # the open llama.cpp models
+
+
+@atexit.register
+def _at_exit() -> None:
+    # A model is left to the operating system: the program's own exit handlers may still use it,
+    # and llama_cpp can't free it once Python has cleared its modules. The reference keeps
+    # llama_cpp from trying.
+    for llama in _llamas:
+        ctypes.pythonapi.Py_IncRef(ctypes.py_object(llama))
+    _native_calls.pause()
 
 
 def _load_watermarker():
@@ -189,6 +240,7 @@ class NeuTTS:
 
         # ggml & onnx flags
         self._is_quantized_model = False
+        self._llama_lock = threading.RLock()  # held while llama.cpp runs
         self._is_onnx_codec = False
 
         # HF tokenizer
@@ -206,6 +258,15 @@ class NeuTTS:
 
         # Load watermarker (optional)
         self.watermarker = _load_watermarker()
+
+    def __getstate__(self):
+        return {name: value for name, value in self.__dict__.items() if name != "_llama_lock"}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._llama_lock = threading.RLock()  # a lock can't be pickled
+        if self._is_quantized_model:
+            _llamas.add(self.backbone)
 
     @staticmethod
     def _read_gguf_array_meta(model_path):
@@ -270,6 +331,7 @@ class NeuTTS:
             if not os.path.isfile(model_path):
                 model_path = _hub.download_gguf(backbone_repo, revision)
             self.backbone = Llama(model_path=model_path, **gguf_kwargs)
+            _llamas.add(self.backbone)
 
             self._is_quantized_model = True
             self.input_format = self.backbone.metadata.get("neuphonic.input_format")
@@ -374,9 +436,11 @@ class NeuTTS:
             output_str = self._infer_torch(prompt_ids, temperature, top_k)
 
         # Decode
-        wav = self._decode(output_str)
+        with _native_calls:
+            wav = self._decode(output_str)
         self._check_length(text, len(wav))
-        return self._watermark(wav)
+        with _native_calls:
+            return self._watermark(wav)
 
     def infer_stream(
         self,
@@ -414,7 +478,7 @@ class NeuTTS:
         # The print makes any unseeded take recoverable by passing its seed.
         if self._seed is not None:
             return self._seed
-        seed = random.randint(0, 2**32)
+        seed = random.randint(0, 2**32 - 1)
         print(f"Using seed {seed}")
         return seed
 
@@ -593,17 +657,19 @@ class NeuTTS:
         temperature: float = 1.0,
         top_k: int = 50,
     ) -> str:
-        prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
+        with _native_calls:  # ref_codes can be a PyTorch tensor
+            prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
         # a full re-prefill keeps repeated calls bit-identical
-        self.backbone.reset()
-        output = self.backbone(
-            prompt,
-            max_tokens=self.max_context,
-            temperature=temperature,
-            top_k=top_k,
-            stop=["<|SPEECH_GENERATION_END|>"],
-            seed=self._call_seed(),
-        )
+        with self._llama_lock:
+            self.backbone.reset()
+            output = self.backbone(
+                prompt,
+                max_tokens=self.max_context,
+                temperature=temperature,
+                top_k=top_k,
+                stop=["<|SPEECH_GENERATION_END|>"],
+                seed=self._call_seed(),
+            )
         output_str = output["choices"][0]["text"]
         return output_str
 
@@ -616,16 +682,17 @@ class NeuTTS:
         temperature: float = 1.0,
         top_k: int = 50,
     ) -> Generator[np.ndarray, None, None]:
-        prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
+        with _native_calls:  # ref_codes can be a PyTorch tensor
+            prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
+            token_cache: list[str] = [f"<|speech_{idx}|>" for idx in ref_codes]
         # a full re-prefill keeps repeated calls bit-identical
         self.backbone.reset()
 
         audio_cache: list[np.ndarray] = []
-        token_cache: list[str] = [f"<|speech_{idx}|>" for idx in ref_codes]
         n_decoded_samples: int = 0
         n_decoded_tokens: int = len(ref_codes)
 
-        for item in self.backbone(
+        steps = self.backbone(
             prompt,
             max_tokens=self.max_context,
             temperature=temperature,
@@ -633,7 +700,12 @@ class NeuTTS:
             stop=["<|SPEECH_GENERATION_END|>"],
             stream=True,
             seed=self._call_seed(),
-        ):
+        )
+        while True:
+            with _native_calls, self._llama_lock:
+                item = next(steps, None)
+            if item is None:
+                break
             output_str = item["choices"][0]["text"]
             token_cache.append(output_str)
 
@@ -659,8 +731,8 @@ class NeuTTS:
                     * self.hop_length
                 )
                 curr_codes = token_cache[tokens_start:tokens_end]
-                recon = self._decode("".join(curr_codes))
-                recon = self._watermark(recon)
+                with _native_calls:
+                    recon = self._watermark(self._decode("".join(curr_codes)))
                 recon = recon[sample_start:sample_end]
                 audio_cache.append(recon)
 
@@ -686,8 +758,8 @@ class NeuTTS:
                 len(token_cache) - tokens_start - remaining_tokens - self.streaming_overlap_frames
             ) * self.hop_length
             curr_codes = token_cache[tokens_start:]
-            recon = self._decode("".join(curr_codes))
-            recon = self._watermark(recon)
+            with _native_calls:
+                recon = self._watermark(self._decode("".join(curr_codes)))
             recon = recon[sample_start:]
             audio_cache.append(recon)
 

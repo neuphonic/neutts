@@ -4,6 +4,7 @@
 #include "data_dir.h"
 #include "telemetry.h"
 #include "written_text.h"
+#include "word_source.h"
 #include "ggml.h"
 
 #include "normaliser/english/EnglishNormaliser.h"
@@ -31,6 +32,8 @@
 #include <mutex>
 #include <string>
 #include <sys/stat.h>
+#include <tuple>
+#include <vector>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -39,6 +42,20 @@
 #endif
 #if defined(NEUTTS_NEEDS_DOTPROD)
 #include <sys/auxv.h>
+#endif
+
+// A stream's audio decoder on a thread of its own: -1, on iPhones and iPads, where the generation steps run on the CPU's
+// matrix unit and leave it a performance core (on an efficiency core it can fall behind playback); 1, always
+// (tests/stream_test.c builds it); 0, never.
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+#ifndef NEUTTS_DECODER_THREAD
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#define NEUTTS_DECODER_THREAD -1
+#else
+#define NEUTTS_DECODER_THREAD 0
+#endif
 #endif
 
 #ifndef NEUTTS_TELEMETRY_URL
@@ -146,6 +163,9 @@ extern "C" const char * neutts_japanese_dir(void) {
 struct neutts_model {
     mtts_engine * engine = nullptr;
     bool          counted = false;  // telemetry: this model's use goes into the usage report
+#if NEUTTS_DECODER_THREAD
+    bool          default_threads = false;  // neutts_options.n_threads <= 0
+#endif
     mutable std::mutex mu;
     mutable std::map<std::string, std::unique_ptr<normaliser::Normaliser>> normalisers;
     std::string data_dir, files_dir;   // the text front-end's data, the model files
@@ -156,6 +176,14 @@ struct neutts_model {
             if (is_file(dir + "/japanese/sys.dic")) return dir + "/japanese";
         }
         return "";
+    }
+
+    const normaliser::Normaliser * normaliser_for(const char * language) const {
+        std::lock_guard<std::mutex> lock(mu);
+        const bool british = is_british(language);
+        auto & slot = normalisers[british ? "en-gb" : base_language(language)];
+        if (!slot) slot = make_normaliser(base_language(language), british);
+        return slot.get();
     }
 
     neutts_status normalise(const char * text, const char * language, std::string * out) const {
@@ -178,14 +206,7 @@ struct neutts_model {
             if (g_japanese_dir.empty()) g_japanese_dir = dir;
         }
         try {
-            const normaliser::Normaliser * n;
-            {
-                std::lock_guard<std::mutex> lock(mu);
-                const bool british = is_british(language);
-                auto & slot = normalisers[british ? "en-gb" : iso];
-                if (!slot) slot = make_normaliser(iso, british);
-                n = slot.get();
-            }
+            const normaliser::Normaliser * n = normaliser_for(language);
             const std::string written = neutts_written_text(text, iso);
 #ifdef NEUTTS_HAVE_JAPANESE
             if (iso == "ja") {   // word by word: the engine's units, and their timings
@@ -215,7 +236,31 @@ struct neutts_audio {
     bool          stopped = false;   // the stream's callback stopped it
     bool          counted = false;
     mutable bool  timings_read = false;
+    std::string text, norm, language;   // what it was made from, for neutts_audio_word_source
+    mutable std::mutex mu;
+    mutable bool mapped = false;
+    mutable std::vector<neutts_source::Range> sources;
 };
+
+// The bytes of `text` (language `language`, normalised to `norm`) each of `words` reads. Never throws.
+static std::vector<neutts_source::Range> sources_for(const neutts_model & model, const std::string & text,
+                                                     const std::string & norm, const std::string & language,
+                                                     const std::vector<std::string> & words) noexcept {
+    try {
+        const normaliser::Normaliser * n = nullptr;
+        const std::string iso = base_language(language.c_str());
+        if (front_end_has(iso)) {
+            try {
+                n = model.normaliser_for(language.c_str());
+            } catch (...) {
+                n = nullptr;
+            }
+        }
+        return neutts_source::word_sources(text, norm, iso, n, words);
+    } catch (...) {
+        return {};
+    }
+}
 
 namespace {
 // the caller's callback, and whether it asked to stop
@@ -223,6 +268,11 @@ struct Listener {
     neutts_audio_callback on_audio;
     void * user;
     neutts_word_callback on_word = nullptr;
+    neutts_sources_callback on_sources = nullptr;
+    const neutts_model * model = nullptr;
+    const char * text = nullptr;
+    const std::string * norm = nullptr;
+    const char * language = nullptr;
     bool stopped = false;
     bool words_given = false;   // telemetry: the caller read word timings
     static int call(const float * samples, size_t n, void * self) {
@@ -233,10 +283,66 @@ struct Listener {
     }
     static void word(int index, const char * text, double start_s, double end_s, void * self) {
         Listener & l = *static_cast<Listener *>(self);
-        if (!l.stopped) {
+        if (!l.stopped && l.on_word) {
             l.words_given = true;
             l.on_word(index, text, start_s, end_s, l.user);
         }
+    }
+    // With on_sources: the planned words are kept, and their sources are worked out once the first audio has gone out
+    // (or at the end, if there is none), so they add nothing to the time to the first audio. Words before then wait.
+    std::vector<std::string> planned;
+    std::vector<std::tuple<int, std::string, double, double>> held;
+    bool sourced = false;
+    static void plan(int n, const char * const * texts, void * self) {
+        Listener & l = *static_cast<Listener *>(self);
+        try {
+            l.planned.assign(texts, texts + n);
+        } catch (...) {
+            l.planned.clear();
+        }
+    }
+    static int call_sourced(const float * samples, size_t n, void * self) {
+        const int go = call(samples, n, self);
+        static_cast<Listener *>(self)->give_sources();
+        return go;
+    }
+    static void word_held(int index, const char * text, double start_s, double end_s, void * self) {
+        Listener & l = *static_cast<Listener *>(self);
+        if (l.stopped || !l.on_word) return;
+        if (l.sourced) {
+            l.words_given = true;
+            return l.on_word(index, text, start_s, end_s, l.user);
+        }
+        try {
+            l.held.emplace_back(index, text, start_s, end_s);
+        } catch (...) {
+        }
+    }
+    void give_sources() noexcept {
+        if (sourced) return;
+        sourced = true;
+        if (stopped) return;
+        std::vector<size_t> begins, ends;
+        try {
+            const size_t n = planned.size();
+            const std::vector<neutts_source::Range> r = sources_for(*model, text, *norm, language ? language : "", planned);
+            begins.assign(n, 0);
+            ends.assign(n, 0);
+            for (size_t i = 0; i < r.size() && i < n; ++i) {
+                begins[i] = r[i].first;
+                ends[i] = r[i].second;
+            }
+        } catch (...) {   // out of memory: no word has a source
+            begins.clear();
+            ends.clear();
+        }
+        on_sources((int) begins.size(), begins.data(), ends.data(), user);
+        for (const auto & [i, t, a, b] : held)
+            if (!stopped && on_word) {
+                words_given = true;
+                on_word(i, t.c_str(), a, b, user);
+            }
+        held.clear();
     }
 };
 
@@ -355,6 +461,9 @@ static neutts_status model_open(const char * backbone_path, const char * decoder
         g_data_dir = dir;
     }
     m->counted = o.telemetry != 0 && telemetry::allowed();
+#if NEUTTS_DECODER_THREAD
+    m->default_threads = o.n_threads <= 0;
+#endif
     if (m->counted) telemetry::model_opened(backbone_path, decoder_path, o.n_threads, open_ms);
     *out_model = m.release();
     return NEUTTS_OK;
@@ -458,7 +567,7 @@ void neutts_voice_close(neutts_voice * voice) {
 
 static neutts_status speak(neutts_model * model, const neutts_voice * voice, const char * text, const char * language,
                            uint64_t seed, neutts_audio_callback on_audio, void * user, neutts_audio ** out_audio,
-                           neutts_word_callback on_word = nullptr) {
+                           neutts_word_callback on_word = nullptr, neutts_sources_callback on_sources = nullptr) {
     if (!model || !voice) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
     if (out_audio) *out_audio = nullptr;
     const telemetry::Speaking speaking;
@@ -467,12 +576,26 @@ static neutts_status speak(neutts_model * model, const neutts_voice * voice, con
     if (neutts_status s = model->normalise(text, language, &norm)) return s;
     const std::string iso = base_language(language);
     mtts_result * r = nullptr;
-    Listener listener{on_audio, user, on_word};
+    Listener listener{on_audio, user, on_word, on_sources, model, text, &norm, language};
+    const mtts_stream_options * how = nullptr;
+#if NEUTTS_DECODER_THREAD
+    // With the decoder's thread, one thread for the generation steps after the first chunk where they run on the
+    // matrix unit. An app that sets n_threads gets no more threads than it asked for.
+    mtts_stream_options with_decoder_thread = mtts_stream_options_default();
+    with_decoder_thread.overlap = NEUTTS_DECODER_THREAD;
+    with_decoder_thread.gen_threads_after_first = -1;
+    if (model->default_threads) how = &with_decoder_thread;
+#endif
     const mtts_status s =
-        on_audio ? mtts_synthesize_stream_words(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, nullptr,
-                                                Listener::call, on_word ? Listener::word : nullptr, &listener, &r)
-                 : mtts_synthesize(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, &r);
+        !on_audio  ? mtts_synthesize(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, &r)
+        : on_sources ? mtts_synthesize_stream_plan(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, how,
+                                                   Listener::call_sourced, Listener::plan, Listener::word_held,
+                                                   &listener, &r)
+                     : mtts_synthesize_stream_plan(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, how,
+                                                   Listener::call, nullptr, on_word ? Listener::word : nullptr,
+                                                   &listener, &r);
     if (s != MTTS_OK) return from_engine(s);
+    if (on_sources) listener.give_sources();
     if (model->counted) {
         telemetry::synthesized(on_audio != nullptr, iso, text, voice->path, r);
         if (listener.words_given) telemetry::word_timings_read();
@@ -490,6 +613,13 @@ static neutts_status speak(neutts_model * model, const neutts_voice * voice, con
     a->stopped = listener.stopped;
     a->counted = model->counted;
     a->timings_read = listener.words_given;
+    try {
+        a->text = text;
+        a->norm = std::move(norm);
+        a->language = language ? language : "";
+    } catch (...) {   // its words then have no source
+        a->text.clear();
+    }
     *out_audio = a;
     return NEUTTS_OK;
 }
@@ -516,6 +646,16 @@ neutts_status neutts_synthesize_stream_words(neutts_model * model, const neutts_
     if (!on_audio) return count_error(on, "synthesize_stream_words", fail(NEUTTS_ERR_INVALID_ARG, "NULL callback"));
     return count_error(on, "synthesize_stream_words",
                        speak(model, voice, text, language, seed, on_audio, user, out_audio, on_word));
+}
+
+neutts_status neutts_synthesize_stream_sources(neutts_model * model, const neutts_voice * voice, const char * text,
+                                               const char * language, uint64_t seed, neutts_audio_callback on_audio,
+                                               neutts_sources_callback on_sources, neutts_word_callback on_word,
+                                               void * user, neutts_audio ** out_audio) {
+    const bool on = model && model->counted;
+    if (!on_audio) return count_error(on, "synthesize_stream_sources", fail(NEUTTS_ERR_INVALID_ARG, "NULL callback"));
+    return count_error(on, "synthesize_stream_sources",
+                       speak(model, voice, text, language, seed, on_audio, user, out_audio, on_word, on_sources));
 }
 
 const float * neutts_audio_samples(const neutts_audio * audio, size_t * out_n_samples) {
@@ -549,6 +689,36 @@ neutts_status neutts_audio_word(const neutts_audio * audio, int index, const cha
     timings_read(audio);
     return count_error(audio->counted, "audio_word",
                    from_engine(mtts_result_word(audio->result, index, out_text, out_start_s, out_end_s)));
+}
+
+neutts_status neutts_audio_word_source(neutts_model * model, const neutts_audio * audio, int index, size_t * out_begin,
+                                       size_t * out_end) {
+    if (out_begin) *out_begin = 0;
+    if (out_end) *out_end = 0;
+    if (!model || !audio) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
+    const int n = mtts_result_word_count(audio->result);
+    if (index < 0 || index >= n)
+        return count_error(audio->counted, "audio_word_source", fail(NEUTTS_ERR_INVALID_ARG, "no such word"));
+    std::lock_guard<std::mutex> lock(audio->mu);
+    if (!audio->mapped) {
+        try {
+            std::vector<std::string> words;
+            for (int i = 0; i < n; ++i) {
+                const char * t = nullptr;
+                mtts_result_word(audio->result, i, &t, nullptr, nullptr);
+                words.emplace_back(t ? t : "");
+            }
+            audio->sources = sources_for(*model, audio->text, audio->norm, audio->language, words);
+        } catch (...) {
+            audio->sources.clear();
+        }
+        audio->mapped = true;
+    }
+    if ((size_t) index < audio->sources.size()) {
+        if (out_begin) *out_begin = audio->sources[(size_t) index].first;
+        if (out_end) *out_end = audio->sources[(size_t) index].second;
+    }
+    return NEUTTS_OK;
 }
 
 void neutts_audio_free(neutts_audio * audio) {

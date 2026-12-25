@@ -23,6 +23,9 @@ class Options(C.Structure):
 
 AUDIO_CALLBACK = C.CFUNCTYPE(C.c_int, C.POINTER(C.c_float), C.c_size_t, C.c_void_p)
 WORD_CALLBACK = C.CFUNCTYPE(None, C.c_int, C.c_char_p, C.c_double, C.c_double, C.c_void_p)
+SOURCES_CALLBACK = C.CFUNCTYPE(
+    None, C.c_int, C.POINTER(C.c_size_t), C.POINTER(C.c_size_t), C.c_void_p
+)
 
 _PTR = C.c_void_p
 _STR = C.c_char_p
@@ -58,12 +61,21 @@ _FUNCTIONS = {
         C.c_int,
         [_PTR, _PTR, _STR, _STR, C.c_uint64, AUDIO_CALLBACK, WORD_CALLBACK, _PTR, _OUT],
     ),
+    "neutts_synthesize_stream_sources": (
+        C.c_int,
+        [_PTR, _PTR, _STR, _STR, C.c_uint64, AUDIO_CALLBACK, SOURCES_CALLBACK, WORD_CALLBACK]
+        + [_PTR, _OUT],
+    ),
     "neutts_audio_samples": (C.POINTER(C.c_float), [_PTR, C.POINTER(C.c_size_t)]),
     "neutts_audio_word_count": (C.c_int, [_PTR]),
     "neutts_audio_cut_short": (C.c_int, [_PTR]),
     "neutts_audio_word": (
         C.c_int,
         [_PTR, C.c_int, C.POINTER(_STR), C.POINTER(C.c_double), C.POINTER(C.c_double)],
+    ),
+    "neutts_audio_word_source": (
+        C.c_int,
+        [_PTR, _PTR, C.c_int, C.POINTER(C.c_size_t), C.POINTER(C.c_size_t)],
     ),
     "neutts_audio_free": (None, [_PTR]),
     "neutts_string_free": (None, [_PTR]),

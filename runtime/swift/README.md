@@ -22,6 +22,79 @@ let backbone = models.appendingPathComponent("neutts-backbone-q8_0.gguf").path
 let decoder = models.appendingPathComponent("neutts-decoder-q8_0.gguf").path
 ```
 
+### A complete example
+
+1. On a Mac with Xcode, build the library and download the model. From a clone of this repository (`git clone --recurse-submodules`):
+
+   ```sh
+   cd runtime
+   scripts/build_apple.sh
+   scripts/get_models.sh /path/to/MyApp/Models
+   cp ../neutts/voices/arthur.mtv /path/to/MyApp/Models
+   ```
+
+2. In Xcode, choose **File > Add Package Dependencies > Add Local** and pick the `runtime` folder. Add its `NeuTTS` library to your app.
+3. Add `Models` to the app target as a folder, not a group. It is about 200 MB, or 80 MB if you use `get_models.sh --cpu-only`.
+4. `arthur.mtv` is made from the VCTK Corpus, under CC BY 4.0: credit it in your app, as [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) says.
+5. Add this file:
+
+```swift
+import AVFoundation
+import NeuTTS
+
+// Keep one Speaker for as long as the app runs. Create it and call speak() off the main thread.
+final class Speaker {
+    private var model: OpaquePointer?
+    private var voice: OpaquePointer?
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: Double(NEUTTS_SAMPLE_RATE), channels: 1)!
+
+    init(models: URL) throws {
+        let data = Bundle(identifier: "com.neuphonic.NeuTTS")!.path(forResource: "neutts-data", ofType: nil)!
+        let path = { models.appendingPathComponent($0).path }
+        var options = neutts_options_default()
+        let opened = data.withCString { data in
+            options.data_dir = data
+            return neutts_model_open(path("neutts-backbone-q8_0.gguf"), path("neutts-decoder-q8_0.gguf"), &options, &model)
+        }
+        guard opened == NEUTTS_OK,
+              neutts_voice_open(model, path("arthur.mtv"), "People look, but no one ever finds it.", "en", &voice) == NEUTTS_OK
+        else { fatalError(String(cString: neutts_last_error())) }
+
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        player.play()
+    }
+
+    // Each piece plays as soon as it is made.
+    func speak(_ text: String) {
+        _ = neutts_synthesize_stream(model, voice, text, "en", 0, { samples, count, user in
+            Unmanaged<Speaker>.fromOpaque(user!).takeUnretainedValue().play(samples!, count)
+            return 1   // 0 stops early
+        }, Unmanaged.passUnretained(self).toOpaque(), nil)
+    }
+
+    private func play(_ samples: UnsafePointer<Float>, _ count: Int) {
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+        buffer.frameLength = AVAudioFrameCount(count)
+        buffer.floatChannelData![0].update(from: samples, count: count)
+        player.scheduleBuffer(buffer)
+    }
+}
+```
+
+Then:
+
+```swift
+let models = Bundle.main.url(forResource: "Models", withExtension: nil)!
+let speaker = try Speaker(models: models)
+speaker.speak("Hello from my iPhone.")
+```
+
+The Neural Engine is used on iPhones from 2021 and Macs from 2022, with iOS 17 or macOS 14 (iOS 18 or macOS 15 for all of it). The first time the app runs, the device prepares the Neural Engine's files in the background while the processor speaks.
+
 ## Downloaded by the app
 
 Put the folder `get_models.sh` made on your own server, with its `SHA256SUMS`, if the model's licence lets you:
