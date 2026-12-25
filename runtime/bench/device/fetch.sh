@@ -171,8 +171,14 @@ do_download() {
 # Each build maps its folders to fixed names (--remap-path-prefix, -ffile-prefix-map) and zeroes archive dates, so the
 # bytes don't depend on where it ran.
 
-rust_toolchain() {
+check_build_tools() {   # before the downloads, which take minutes
+    local ndk="${ANDROID_NDK:-${ANDROID_NDK_HOME:-}}"
     command -v rustup >/dev/null || die "--build needs rustup (rustup.rs, or brew install rustup)"
+    command -v cmake >/dev/null || die "--build needs cmake"
+    grep -qxF "Pkg.Revision = $NDK_VERSION" "$ndk/source.properties" 2>/dev/null || die "set ANDROID_NDK to the NDK $NDK_VERSION"
+}
+
+rust_toolchain() {
     export RUSTUP_TOOLCHAIN="$RUST"
     rustup toolchain install "$RUST" --profile minimal --target aarch64-linux-android >"$WORK/rust.log" 2>&1 \
         || die "rustup failed: $WORK/rust.log"
@@ -191,7 +197,6 @@ phonon_source() {
 
 build_phonon_android() {
     local ndk="${ANDROID_NDK:-${ANDROID_NDK_HOME:-}}" remap
-    grep -qxF "Pkg.Revision = $NDK_VERSION" "$ndk/source.properties" 2>/dev/null || die "set ANDROID_NDK to the NDK $NDK_VERSION"
     log "Phonon: the Android library (arm64-v8a, API 26), Rust $RUST, cargo-ndk $CARGO_NDK, NDK $NDK_VERSION"
     remap="--remap-path-prefix=$WORK/xn-ptts=/xn-ptts --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
     remap+=" --remap-path-prefix=$(rustc --print sysroot)=/rust"
@@ -266,9 +271,9 @@ check() {   # every pinned file right, nothing else (pins.py: five files of the 
 }
 
 case "${1:-}" in
-    "") do_download; do_build; check ;;
+    "") check_build_tools; do_download; do_build; check ;;
     --download) do_download ;;
-    --build) do_build ;;
+    --build) check_build_tools; do_build ;;
     --check) check ;;
     *) sed -n '3,/^set -eu/p' "$0" | sed '$d' >&2; exit 2 ;;
 esac

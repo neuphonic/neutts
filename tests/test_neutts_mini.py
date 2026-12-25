@@ -4,6 +4,7 @@ no model run."""
 import concurrent.futures
 import contextlib
 import io
+import json
 import os
 import pathlib
 import re
@@ -16,6 +17,7 @@ import types
 import warnings
 
 import huggingface_hub
+import huggingface_hub.constants
 import numpy as np
 import pytest
 
@@ -33,6 +35,7 @@ MODEL = os.environ.get("NEUTTS_MINI_MODEL")
 TEXT = "It costs $5 on 3 May."
 needs_model = pytest.mark.skipif(not MODEL, reason="NEUTTS_MINI_MODEL is not set")
 SAMPLES = pathlib.Path(__file__).parents[1] / "samples"
+VOICES_DIR = pathlib.Path(neutts.neutts_mini.__file__).parent / "voices"
 
 
 @pytest.fixture(scope="module")
@@ -42,10 +45,29 @@ def tts():
 
 def test_speakers():
     names = (
-        "amelia oscar jonas lucia camille wei lena felix carmen diego chloe louis "
-        "giulia marco haruka kenji minji junho rafael beatriz mei hao"
+        "arthur nora jonas lena javier valeria camille louis elise giulia luca haruka ren "
+        "minji junho rafael sofia wei lin jun"
     )
     assert NeuTTSMini.SPEAKERS == tuple(names.split())
+
+
+def test_voices_of_earlier_versions():
+    names = "amelia oscar lucia felix carmen diego chloe marco kenji beatriz mei hao"
+    voices = neutts.neutts_mini._VOICES
+    assert set(voices) - set(NeuTTSMini.SPEAKERS) == set(names.split())
+    for name, info in voices.items():
+        assert (VOICES_DIR / f"{name}.mtv").is_file()
+        if "replaced_by" in info:
+            assert info["replaced_by"] in NeuTTSMini.SPEAKERS
+            assert voices[info["replaced_by"]]["language"] == info["language"]
+
+
+@needs_model
+def test_voices_of_earlier_versions_speak_with_a_warning(tts):
+    with pytest.warns(FutureWarning, match="use 'nora'") as caught:
+        assert len(tts.infer("Testing.", speaker="amelia")) > 0
+        assert sum(map(len, tts.infer_stream("Testing.", speaker="amelia"))) > 0
+    assert [w.filename for w in caught] == [__file__] * 2
 
 
 def test_other_class_points_here():
@@ -138,16 +160,29 @@ def test_access_help(monkeypatch, token, advice):
         _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], core_ml=False)
 
 
+def nothing_cached(online):
+    """A snapshot_download with an empty cache: every download is a call of `online`."""
+
+    def snapshot_download(repo, allow_patterns, revision, local_files_only=False):
+        if local_files_only:
+            raise huggingface_hub.errors.LocalEntryNotFoundError("not cached")
+        return online(repo, allow_patterns, revision)
+
+    return snapshot_download
+
+
 @pytest.mark.parametrize("core_ml", [True, False])
 def test_core_ml_models_only_when_they_run(monkeypatch, core_ml):
     asked = []
     monkeypatch.setattr(
         huggingface_hub,
         "snapshot_download",
-        lambda repo, allow_patterns, revision: asked.extend(allow_patterns),
+        nothing_cached(lambda repo, patterns, revision: asked.extend(patterns)),
     )
     _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], core_ml)
-    assert asked == ["config.json", "a.gguf"] + (["*.mlmodelc/*"] if core_ml else [])
+    assert asked == ["config.json", "a.gguf", *_hub._LICENCES] + (
+        ["*.mlmodelc/*"] if core_ml else []
+    )
 
 
 def test_downloads_are_of_the_release_commit(monkeypatch):
@@ -155,12 +190,17 @@ def test_downloads_are_of_the_release_commit(monkeypatch):
     monkeypatch.setattr(
         huggingface_hub,
         "snapshot_download",
-        lambda repo, allow_patterns, revision: asked.append(revision),
+        nothing_cached(lambda repo, patterns, revision: asked.append(revision)),
     )
     _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], False)
     _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], False, revision="main")
     _hub.download("someone/other", ["a.gguf"], False)
     assert asked == [_hub.RELEASE, "main", "main"]
+
+
+def test_a_drawn_seed_fits_32_bits(monkeypatch):
+    monkeypatch.setattr("random.randint", lambda low, high: high)
+    assert NeuTTSMini._call_seed(types.SimpleNamespace(_seed=None)) == 2**32 - 1
 
 
 def test_mini_passes_its_revision_on(monkeypatch, tmp_path):
@@ -183,11 +223,11 @@ def test_mini_passes_its_revision_on(monkeypatch, tmp_path):
 def test_a_repo_needs_one_gguf(monkeypatch, tmp_path):
     asked = []
 
-    def snapshot_download(repo, allow_patterns, revision):
-        asked.append((repo, allow_patterns, revision))
+    def download(repo, patterns, revision):
+        asked.append((repo, patterns, revision))
         return str(tmp_path)
 
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", nothing_cached(download))
     monkeypatch.setattr(
         huggingface_hub, "list_repo_files", lambda repo, revision: ["README.md", "a.gguf", "b.gguf"]
     )
@@ -199,6 +239,63 @@ def test_a_repo_needs_one_gguf(monkeypatch, tmp_path):
     assert _hub.download_gguf(repo) == str(tmp_path / "nano.gguf")
     assert _hub.download_gguf(repo, "main") == str(tmp_path / "nano.gguf")
     assert asked == [(repo, ["*.gguf"], _hub.pinned(repo)), (repo, ["*.gguf"], "main")]
+
+
+def test_a_commit_on_disk_is_used_without_the_hub(monkeypatch, tmp_path):
+    online = []
+
+    def snapshot_download(repo, allow_patterns, revision, local_files_only=False):
+        if not local_files_only:
+            online.append(allow_patterns)
+        return str(tmp_path)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+
+    def went_online(names=("a.gguf",), core_ml=False, revision=None):
+        online.clear()
+        assert _hub.download("neuphonic/neutts-mini-1", names, core_ml, revision) == str(tmp_path)
+        return bool(online)
+
+    (tmp_path / "config.json").touch()
+    assert went_online()  # a.gguf is missing
+    (tmp_path / "a.gguf").touch()
+    assert not went_online()  # the licence files are missing, the model's are not
+    assert went_online(names=("a.gguf", "encoder.gguf"))
+    assert went_online(revision="main")  # a branch can move
+    for name in _hub._CORE_ML:
+        assert went_online(core_ml=True)
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).touch()
+    assert not went_online(core_ml=True)
+    online.clear()
+    assert _hub.download_gguf("neuphonic/neutts-nano-q4-gguf") == str(tmp_path / "a.gguf")
+    assert not online
+
+
+def test_a_cache_without_the_licence_files_opens_with_the_real_hub(monkeypatch, tmp_path):
+    # as neutts 2.0 leaves it: the model's files, and the Hub's listing of every file at the commit
+    names = ["config.json", NeuTTSMini.BACKBONE_FILE, NeuTTSMini.DECODER_FILE]
+    listed = [*names, "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/Apache-2.0.txt"]
+    repo = tmp_path / "models--neuphonic--neutts-mini-1"
+    snapshot = repo / "snapshots" / _hub.RELEASE
+    snapshot.mkdir(parents=True)
+    for name in names:
+        (snapshot / name).write_text("x")
+    (repo / "trees").mkdir()
+    files = {name: {"size": 1, "blob_id": "0" * 40} for name in listed}
+    (repo / "trees" / f"{_hub.RELEASE}.json").write_text(
+        json.dumps({"format_version": 1, "files": files})
+    )
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(tmp_path))
+    real = huggingface_hub.snapshot_download
+
+    def snapshot_download(*args, local_files_only=False, **kwargs):
+        assert local_files_only, "went online"
+        return real(*args, local_files_only=True, **kwargs)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    folder = _hub.download(_hub.REPO, names[1:], False)
+    assert pathlib.Path(folder) == snapshot
 
 
 @pytest.mark.parametrize("cached", [True, False])
@@ -245,7 +342,7 @@ def test_bad_model_folders(tmp_path):
         NeuTTSMini(tmp_path)
 
 
-JAPANESE_VOICES = ["haruka", "kenji"]
+JAPANESE_VOICES = ["haruka", "ren"]
 
 
 @needs_model
@@ -283,7 +380,7 @@ def japanese(tts):
 
 @needs_model
 def test_japanese_is_spoken_word_by_word(japanese):
-    audio, words = japanese.infer_with_words("今日はとても良い天気ですね。", language="ja")
+    audio, words = japanese.infer_with_words("今日はとても良い天気ですね。", language="ja", as_written=False)
     spoken = [w.text.strip(" 。") for w in words]
     assert spoken == ["きょー", "わ", "とても", "よい", "てんき", "です", "ね"]
     assert len(audio) / japanese.sample_rate > 1
@@ -301,7 +398,8 @@ def test_japanese_dictionary_comes_when_asked_for(monkeypatch, tmp_path):
     tts = types.SimpleNamespace(_folder=folder, _repo="neuphonic/neutts-mini-1")
     for _ in range(2):
         NeuTTSMini._find_japanese(tts)
-    assert asked == [("neuphonic/neutts-mini-1", ["config.json", "japanese/*"], "0123abcd")]
+    patterns = ["config.json", "japanese/*", "LICENSE", "licenses/*"]
+    assert asked == [("neuphonic/neutts-mini-1", patterns, "0123abcd")]
 
 
 def test_local_folder_without_the_japanese_dictionary(tmp_path):
@@ -314,10 +412,87 @@ def test_local_folder_without_the_japanese_dictionary(tmp_path):
 
 @needs_model
 def test_words(tts):
-    audio, words = tts.infer_with_words(TEXT)
+    audio, words = tts.infer_with_words(TEXT, as_written=False)
     spoken = [w.text.strip(".,") for w in words]
     assert spoken == ["It", "costs", "five", "dollars", "on", "May", "third"]
     assert all(0 <= w.start <= w.end <= len(audio) / tts.sample_rate + 0.1 for w in words)
+
+
+@needs_model
+def test_words_as_written(tts):
+    audio, words = tts.infer_with_words(TEXT)
+    assert [w.text for w in words] == ["It", "costs", "$5", "on", "3 May."]
+    assert all(TEXT[w.char_start : w.char_end] == w.text and w.spoken for w in words)
+    assert all(a.end <= b.start for a, b in zip(words, words[1:]))
+    assert all(0 <= w.start <= w.end <= len(audio) / tts.sample_rate + 0.1 for w in words)
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "language,text,written",
+    [
+        ("zh", "我有3个苹果。", ["我", "有", "3", "个", "苹", "果。"]),
+        ("ja", "東京へ行く。", ["東京", "へ", "行く。"]),
+        ("ja", "2025年1月1日に行きました。", "2025 年 1月 1日 に 行き まし た。".split()),
+        ("ja", "午後2時30分に払いました。", "午後 2 時 30 分 に 払い まし た。".split()),
+        ("ja", "1,299円で3.5倍の量。", "1,299 円 で 3.5 倍 の 量。".split()),
+        ("ja", "8日に8本の木を植えた。", "8日 に 8 本 の 木 を 植え た。".split()),
+        ("ja", "期間は6か月です。", "期間 は 6 か月 です。".split()),
+        ("ja", "これは14番に似ている。", "これ は 14 番 に 似 て いる。".split()),
+        ("ja", "3時に三十人が三重に着いた。", "3 時 に 三 十 人 が 三 重 に 着い た。".split()),
+        ("ja", "20時に十分休んだ。", "20 時 に 十分 休ん だ。".split()),
+    ],
+)
+def test_words_as_written_without_spaces(tts, language, text, written):
+    if language == "ja":
+        try:
+            tts._find_japanese()
+        except FileNotFoundError:
+            pytest.skip("no Japanese dictionary with this model")
+    _, words = tts.infer_with_words(text, language=language)
+    assert [w.text for w in words] == written
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text,written",
+    [
+        ("Press the +-key to zoom.", ["Press", "the", "+-key", "to", "zoom."]),
+        ("On 1 May, Dr. Smith arrived.", ["On", "1 May, Dr.", "Smith", "arrived."]),
+        ("Open 7am to 6pm.", ["Open", "7am", "to", "6pm."]),
+    ],
+)
+def test_words_as_written_keeps_readings_with_their_source(tts, text, written):
+    _, words = tts.infer_with_words(text)
+    assert [w.text for w in words] == written
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "language,text,written",
+    [
+        ("en", "It’s John’s car.", ["It’s", "John’s", "car."]),
+        ("en", "café résumé naïve", ["café", "résumé", "naïve"]),
+        ("fr", "C’est l’été, n’est-ce pas ?", ["C’est", "l’été,", "n’est-ce", "pas ?"]),
+    ],
+)
+def test_words_as_written_with_curly_apostrophes_and_accents(tts, language, text, written):
+    _, words = tts.infer_with_words(text, language=language)
+    assert [w.text for w in words] == written
+
+
+@needs_model
+def test_words_as_written_marks_what_is_not_read(tts):
+    text = "Hi 😀 there!"
+    _, words = tts.infer_with_words(text)
+    assert [(w.text, w.spoken) for w in words] == [("Hi", True), ("😀", False), ("there!", True)]
+    assert words[1].start == words[1].end == words[0].end
+
+
+@needs_model
+def test_as_written_must_be_a_bool(tts):
+    with pytest.raises(TypeError, match="as_written"):
+        tts.infer_with_words(TEXT, as_written=1)
 
 
 @needs_model
@@ -326,7 +501,7 @@ def test_words(tts):
     [("en", "On third of May at two P M"), ("en-GB", "On third of May at fourteen hundred")],
 )
 def test_american_and_british_readings(tts, language, spoken):
-    _, words = tts.infer_with_words("On 3 May at 14:00.", language=language)
+    _, words = tts.infer_with_words("On 3 May at 14:00.", language=language, as_written=False)
     assert " ".join(w.text.strip(".,") for w in words) == spoken
 
 
@@ -342,7 +517,7 @@ def test_american_and_british_readings(tts, language, spoken):
     ],
 )
 def test_words_in_capitals_are_read_and_acronyms_spelled(tts, language, text, spoken):
-    _, words = tts.infer_with_words(text, language=language)
+    _, words = tts.infer_with_words(text, language=language, as_written=False)
     assert " ".join(w.text.strip(".,") for w in words) == spoken
 
 
@@ -364,7 +539,7 @@ def test_words_in_capitals_are_read_and_acronyms_spelled(tts, language, text, sp
     ],
 )
 def test_names_units_signs_and_times_are_read(tts, language, text, spoken):
-    _, words = tts.infer_with_words(text, language=language)
+    _, words = tts.infer_with_words(text, language=language, as_written=False)
     assert " ".join(w.text.strip(".,") for w in words) == spoken
 
 
@@ -381,8 +556,103 @@ def test_names_units_signs_and_times_are_read(tts, language, text, spoken):
     ],
 )
 def test_a_dash_between_words_or_quantities_is_not_a_minus(tts, language, text, spoken):
-    _, words = tts.infer_with_words(text, language=language)
+    _, words = tts.infer_with_words(text, language=language, as_written=False)
     assert " ".join(w.text.strip(".,") for w in words) == spoken
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text,spoken",
+    [
+        ("He cracked an egg. The lake was all ice.", "He cracked an egg The lake was all ice"),
+        ("My sister is a pro.", "My sister is a pro"),
+        ("Sen. Hale met Gov. Ortiz.", "Senator Hale met Governor Ortiz"),
+        ("See p. 12 and Art. 5.", "See page twelve and Article five"),
+        ("Yields of 4.2-3.9 tonnes.", "Yields of four point two to three point nine tonnes"),
+        ("She gave it 9.5/10 in the 1990's.", "She gave it nine point five out of ten in the nineteen nineties"),
+        ("Tea w/o milk, and/or with lemon.", "Tea without milk and or with lemon"),
+        ("In Act V of the play.", "In Act five of the play"),
+        ("He served in WWII.", "He served in World War two"),
+        ("The famous 360's sold well.", "The famous three sixties sold well"),
+        ("Winds of 64 km / h and 5 mg/kg.", "Winds of sixty four kilometers per hour and five milligrams per kilogram"),
+    ],
+)
+def test_english_words_ranges_and_slashes_are_read(tts, text, spoken):
+    _, words = tts.infer_with_words(text, language="en", as_written=False)
+    assert " ".join(w.text.strip(".,") for w in words) == spoken
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text,spoken",
+    [
+        ("Delivered: 09/10.", "Delivered ninth of October"),
+        ("It logs to /var/log/app.", "It logs to slash var slash log slash app"),
+        ("Winds of 100 miles/hour.", "Winds of one hundred miles per hour"),
+        ("Fig. 3 shows it.", "figure three shows it"),
+        ("NEW YORK (CNN/Money) - Stocks fell.", "New york C N N slash Money Stocks fell"),
+        ("Rose to HK$3.15 -2- today.", "Rose to three Hong Kong dollars and fifteen cents minus two today"),
+        ("Y100's Jingle Ball starts.", "Y one zero zero's Jingle Ball starts"),
+        ("He held 5.5 W/kg.", "He held five point five W per kilogram"),
+        ("My hon. Friend spoke.", "My Honorable Friend spoke"),
+        ("See fig. A for details.", "See figure A for details"),
+        ("He lives on 5th ave. The rent is high.", "He lives on fifth avenue The rent is high"),
+        ("It took 1/100 of a second.", "It took one slash one hundred of a second"),
+        ("It costs $2.50/100 g.", "It costs two dollars and fifty cents slash one hundred grams"),
+        ("3.5 - 2.1 = 1.4", "Three point five minus two point one equals one point four"),
+        ("She studied Modern Art. 5 people came.", "She studied Modern Art five people came"),
+        ("Reach Level X to win.", "Reach Level X to win"),
+    ],
+)
+def test_english_dates_paths_and_units_keep_their_reading(tts, text, spoken):
+    _, words = tts.infer_with_words(text, language="en-GB", as_written=False)
+    assert " ".join(w.text.strip(".,") for w in words) == spoken
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "language,text,spoken",
+    [
+        ("en", "It costs $10-$20.", "It costs ten dollars to twenty dollars"),
+        ("en", "It costs $10-20.", "It costs ten dollars to twenty dollars"),
+        ("en", "It costs $10-$20 million.", "It costs ten to twenty million dollars"),
+        ("en", "Adult $10 - $5 child.", "Adult ten dollars five dollars child"),
+        ("fr", "Cela coûte 10€-20€.", "Cela coûte dix euros à vingt euros"),
+        ("de", "Es kostet 10 €-20 €.", "Es kostet zehn Euro bis zwanzig Euro"),
+        ("es", "Cuesta $10-$20.", "Cuesta diez dólares a veinte dólares"),
+        ("pt", "Custa R$10-R$20.", "custa dez reais a vinte reais"),
+        ("it", "Costa 10-20 €.", "Costa dieci a venti euro"),
+        ("ko", "가격은 $10-$20입니다.", "가격은 십 달러에서 이십 달러입니다"),
+        ("zh", "价格是$10-$20。", "jia4 ge2 shi4 shi2 mei3 yuan2 dao4 er4 shi2 mei3 yuan2"),
+        ("en", "The USB-C port.", "The U S B C port"),
+        ("de", "Ein USB-C-Kabel.", "Ein U S B C-Kabel"),
+        ("ko", "USB-C를 쓴다.", "유 에스 비 씨를 쓴다"),
+        ("ko", "회의는 14:30에 시작합니다.", "회의는 십사시 삼십분에 시작합니다"),
+        ("ko", "07:05에 만나요.", "일곱 시 오 분에 만나요"),
+        ("ko", "3:2로 이겼다.", "삼 대 이로 이겼다"),
+        ("ko", "비율은 16:10입니다.", "비율은 십육 대 십입니다"),
+        ("zh", "请拨打13812345678。", "qing3 bo1 da3 yi1 san1 ba1 yi1 er4 san1 si4 wu3 liu4 qi1 ba1"),
+    ],
+)
+def test_prices_times_and_phone_numbers_are_read(tts, language, text, spoken):
+    _, words = tts.infer_with_words(text, language=language, as_written=False)
+    assert " ".join(w.text.strip(".,") for w in words) == spoken
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text,spoken",
+    [
+        ("会議は14:30です。", "かいぎわじゅーよじさんじゅっぷんです"),
+        ("９：０５に出発。", "くじごふんにしゅっぱつ"),
+        ("電話は090-1234-5678です。", "でんわわぜろきゅーぜろいちにーさんよんごーろくななはちです"),
+        ("価格は$10-$20です。", "かかくわじゅーどるからにじゅーどるです"),
+        ("楽しい😊明日🎉", "たのしいあした"),
+    ],
+)
+def test_japanese_prices_times_and_phone_numbers_are_read(japanese, text, spoken):
+    _, words = japanese.infer_with_words(text, language="ja", as_written=False)
+    assert "".join(w.text.strip("、。 ") for w in words).replace(" ", "") == spoken
 
 
 @needs_model
@@ -396,12 +666,34 @@ def test_streaming_is_the_same_audio():
 @needs_model
 def test_streamed_words_are_the_words():
     tts = NeuTTSMini(MODEL, neural_engine="off", seed=1, watermark=False)
-    whole, words = tts.infer_with_words(TEXT)
-    pieces = list(tts.infer_stream_with_words(TEXT))
+    whole, words = tts.infer_with_words(TEXT, as_written=False)
+    pieces = list(tts.infer_stream_with_words(TEXT, as_written=False))
     chunks = list(tts.infer_stream(TEXT))
     assert [len(c) for c, _ in pieces] == [len(c) for c in chunks]
     assert np.array_equal(np.concatenate([c for c, _ in pieces]), whole)
     assert [w for _, ws in pieces for w in ws] == words
+
+
+@needs_model
+@pytest.mark.parametrize(
+    "text", [TEXT, "Hi 😀 there!", "On 1 May, Dr. Smith arrived.", "It works 😀", "2025年1月1日に行きました。"]
+)
+def test_streamed_words_as_written_are_the_words_as_written(text):
+    tts = NeuTTSMini(MODEL, neural_engine="off", seed=1, watermark=False)
+    language = "ja" if "年" in text else None
+    if language:
+        try:
+            tts._find_japanese()
+        except FileNotFoundError:
+            pytest.skip("no Japanese dictionary with this model")
+    whole, words = tts.infer_with_words(text, language=language)
+    pieces = list(tts.infer_stream_with_words(text, language=language))
+    chunks = list(tts.infer_stream(text, language=language))
+    assert [len(c) for c, _ in pieces] == [len(c) for c in chunks]
+    assert np.array_equal(np.concatenate([c for c, _ in pieces]), whole)
+    assert [w for _, ws in pieces for w in ws] == words
+    with pytest.raises(TypeError, match="as_written"):
+        tts.infer_stream_with_words(text, as_written=1)
 
 
 @needs_model
@@ -544,11 +836,11 @@ CHINESE = [
 def test_long_chinese_spoken_in_halves(tts):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        wav, words = tts.infer_with_words("".join(CHINESE), speaker="mei", language="zh")
-    halves = [tts.infer("".join(half), speaker="mei", language="zh") for half in (CHINESE[:5], CHINESE[5:])]
+        wav, words = tts.infer_with_words("".join(CHINESE), speaker="lin", language="zh")
+    halves = [tts.infer("".join(half), speaker="lin", language="zh") for half in (CHINESE[:5], CHINESE[5:])]
     assert np.array_equal(wav, np.concatenate(halves))
     assert [w.start for w in words] == sorted(w.start for w in words)
-    chunks = list(tts.infer_stream("".join(CHINESE), speaker="mei", language="zh"))
+    chunks = list(tts.infer_stream("".join(CHINESE), speaker="lin", language="zh"))
     assert np.array_equal(np.concatenate(chunks), wav)
     with pytest.warns(UserWarning, match="30 s limit"):
         assert len(tts.infer("".join(CHINESE + CHINESE[:5]), language="zh")) <= 30 * tts.sample_rate
@@ -557,8 +849,8 @@ def test_long_chinese_spoken_in_halves(tts):
 @needs_model
 def test_long_chinese_sentence_spoken_in_halves_at_commas(tts):
     clauses = [s.rstrip("。") for s in CHINESE]
-    wav = tts.infer("，".join(clauses) + "。", speaker="mei", language="zh")
-    second = tts.infer("，".join(clauses[5:]) + "。", speaker="mei", language="zh")
+    wav = tts.infer("，".join(clauses) + "。", speaker="lin", language="zh")
+    second = tts.infer("，".join(clauses[5:]) + "。", speaker="lin", language="zh")
     assert len(wav) > len(second) and np.array_equal(wav[-len(second):], second)
 
 
@@ -582,7 +874,7 @@ def test_cloning(cloner, tmp_path):
     cloner.add_voice("dave", wav, transcript, save_as=kept)
     cloned = cloner.infer(TEXT, speaker="dave")
     assert len(cloned) > 0 and not np.isnan(cloned).any()
-    assert not np.array_equal(cloned, cloner.infer(TEXT, speaker="amelia"))
+    assert not np.array_equal(cloned, cloner.infer(TEXT, speaker="arthur"))
     cloner.add_voice("dave again", kept, transcript)
     assert np.array_equal(cloner.infer(TEXT, speaker="dave again"), cloned)
 
@@ -609,7 +901,7 @@ def test_recordings_that_cannot_be_cloned(cloner):
     wav, transcript = recording("dave")
     samples, rate = soundfile.read(wav, dtype="float32")
     with pytest.raises(ValueError, match="built-in"):
-        cloner.add_voice("amelia", wav, transcript)
+        cloner.add_voice("arthur", wav, transcript)
     with pytest.raises(ValueError, match="Unsupported language"):
         cloner.add_voice("bad", wav, transcript, language="xx")
     with pytest.raises(ValueError, match="floats"):
@@ -669,7 +961,7 @@ def test_a_transcript_far_longer_than_the_recording_is_refused(cloner):
 
 @needs_model
 def test_a_short_recording_is_cloned_with_a_warning(cloner):
-    audio = cloner.infer("Hello there.", speaker="oscar")
+    audio = cloner.infer("Hello there.", speaker="nora")
     with pytest.warns(UserWarning, match="under 3 seconds"):
         cloner.add_voice("short", (audio, cloner.sample_rate), "Hello there.")
     assert len(cloner.infer(TEXT, speaker="short")) > 0
@@ -761,17 +1053,14 @@ def test_noise_without_speech_is_refused(cloner):
 
 @needs_model
 def test_a_saved_voice_with_another_transcript_warns(tts, tmp_path, recwarn):
-    saved = tmp_path / "oscar.mtv"
-    saved.write_bytes((VOICES_DIR / "oscar.mtv").read_bytes())
-    transcript = neutts.neutts_mini._VOICES["oscar"]["transcript"]
+    saved = tmp_path / "nora.mtv"
+    saved.write_bytes((VOICES_DIR / "nora.mtv").read_bytes())
+    transcript = neutts.neutts_mini._VOICES["nora"]["transcript"]
     tts.add_voice("same", saved, transcript)
     assert not recwarn.list
     with pytest.warns(UserWarning, match="doesn't match this voice file"):
         tts.add_voice("other", saved, " ".join(transcript.split()[:-2]))
     assert len(tts.infer(TEXT, speaker="other")) > 0
-
-
-VOICES_DIR = pathlib.Path(neutts.neutts_mini.__file__).parent / "voices"
 
 
 @needs_model
@@ -786,7 +1075,7 @@ def test_damaged_voice_files(tts, tmp_path):
     huge = tmp_path / "huge.mtv"  # its header asks for 10 GB
     huge.write_bytes(b"MTV1" + struct.pack("<III", 5_000_000, 512, 10) + bytes(1000))
     nan = tmp_path / "nan.mtv"
-    good = bytearray((VOICES_DIR / "amelia.mtv").read_bytes())
+    good = bytearray((VOICES_DIR / "arthur.mtv").read_bytes())
     good[16:20] = struct.pack("<f", float("nan"))
     nan.write_bytes(good)
     for voice in (huge, nan):
@@ -797,8 +1086,8 @@ def test_damaged_voice_files(tts, tmp_path):
 @needs_model
 def test_remove_voice(tts, tmp_path):
     saved = tmp_path / "copy.mtv"
-    saved.write_bytes((VOICES_DIR / "oscar.mtv").read_bytes())
-    transcript = neutts.neutts_mini._VOICES["oscar"]["transcript"]
+    saved.write_bytes((VOICES_DIR / "nora.mtv").read_bytes())
+    transcript = neutts.neutts_mini._VOICES["nora"]["transcript"]
     tts.add_voice("copy", saved, transcript)
     tts.add_voice("copy", saved, transcript)  # replaces the first, which is closed
     assert len(tts.infer(TEXT, speaker="copy")) > 0
@@ -810,7 +1099,7 @@ def test_remove_voice(tts, tmp_path):
     with pytest.raises(ValueError, match="Unknown speaker"):
         next(unread)
     assert len(tts.infer(TEXT)) > 0  # the stream that never started holds nothing
-    for name in ("copy", "amelia"):
+    for name in ("copy", "arthur"):
         with pytest.raises(ValueError, match="add_voice"):
             tts.remove_voice(name)
 

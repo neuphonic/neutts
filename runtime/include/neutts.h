@@ -68,10 +68,10 @@ typedef enum {
 } neutts_neural_engine;
 
 typedef struct {
-    int          n_threads;      /* <= 0: a good default for this device */
+    int          n_threads;      /* <= 0: a good default for this device (iPhones with SME2: one more for streams) */
     const char * data_dir;       /* the text front-end's data; NULL: the backbone's folder */
     int          neural_engine;  /* neutts_neural_engine */
-    int          telemetry;      /* 1: count this model's use for the daily usage report; 0: don't (README.md) */
+    int          telemetry;      /* 1: count this model's use for the usage report; 0: don't (README.md) */
     int          reserved[4];    /* 0: for later options. Start from neutts_options_default(), which sets them. */
 } neutts_options;
 
@@ -163,6 +163,20 @@ NEUTTS_API neutts_status neutts_synthesize_stream_words(neutts_model * model, co
                                                         neutts_audio_callback on_audio, neutts_word_callback on_word,
                                                         void * user, neutts_audio ** out_audio);
 
+/* Where the words of a stream are in the text as written: n words, word i bytes
+   [begins[i], ends[i]) of the text, as neutts_audio_word_source gives them once the stream has ended with all n
+   words. The arrays are valid during the call only. */
+typedef void (*neutts_sources_callback)(int n, const size_t * begins, const size_t * ends, void * user);
+
+/* neutts_synthesize_stream_words, and on_sources (may be NULL) once, on the calling thread, before any word: after the
+   first piece of audio (or at the end, if there is none), so it adds nothing to the time to the first audio. */
+NEUTTS_API neutts_status neutts_synthesize_stream_sources(neutts_model * model, const neutts_voice * voice,
+                                                          const char * text, const char * language, uint64_t seed,
+                                                          neutts_audio_callback on_audio,
+                                                          neutts_sources_callback on_sources,
+                                                          neutts_word_callback on_word, void * user,
+                                                          neutts_audio ** out_audio);
+
 NEUTTS_API const float * neutts_audio_samples(const neutts_audio * audio, size_t * out_n_samples);
 
 /* 1 if the audio stopped at the 30 s limit before the end of the text: split the text into shorter calls. 0 if it
@@ -177,6 +191,14 @@ NEUTTS_API int           neutts_audio_word_count(const neutts_audio * audio);
 NEUTTS_API neutts_status neutts_audio_word(const neutts_audio * audio, int index, const char ** out_text,
                                            double * out_start_s, double * out_end_s);
 
+/* Where word `index` is in the text as it was written: bytes [*out_begin, *out_end) of the text the audio was made
+ * from. The words are as spoken ("$5" is "five", "dollars"), and several can come from one part of the text. Each
+ * word's part starts and ends no earlier than the one before's; text outside every word's part isn't read out (spaces,
+ * and marks or symbols that aren't spoken). Pass the model that made the audio: like its other calls, one at a time.
+ * Out pointers may be NULL. */
+NEUTTS_API neutts_status neutts_audio_word_source(neutts_model * model, const neutts_audio * audio, int index,
+                                                  size_t * out_begin, size_t * out_end);
+
 NEUTTS_API void neutts_audio_free(neutts_audio * audio);
 
 /* The text the model is given after normalisation (for checking the front-end). Free with neutts_string_free. */
@@ -184,9 +206,10 @@ NEUTTS_API neutts_status neutts_normalise(const neutts_model * model, const char
                                           char ** out_text);
 NEUTTS_API void          neutts_string_free(char * text);
 
-/* Usage reporting (README.md, "Telemetry"): counts only, never the text or the audio. Only the Apple and Android
- * layers and the Python package send reports. neutts_options_default() sets telemetry to the build's default;
- * NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1 in the environment turns it off for the whole process. */
+/* Usage reporting (README.md, "Telemetry"): counts, the library version, the platform, the processor type and the
+ * app's bundle ID or package name, never the text or the audio. Only the Apple and Android layers and the Python
+ * package send reports. neutts_options_default() sets telemetry to the build's default; NEUTTS_TELEMETRY=0 or
+ * DO_NOT_TRACK=1 in the environment turns it off for the whole process. */
 
 /* 1 if the build and the environment allow reporting. */
 NEUTTS_API int           neutts_telemetry_enabled(void);

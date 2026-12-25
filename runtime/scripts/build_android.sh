@@ -9,7 +9,10 @@
 # tier the phone supports, read from the kernel (HWCAP):
 #   baseline  armv8-a                   any arm64 phone
 #   a11       armv8.2-a+fp16            half-precision arithmetic
-#   a13       armv8.2-a+fp16+dotprod    the int8 dot product too; int8 matrix instructions (i8mm) are picked at run time
+#   a13       armv8.2-a+fp16+dotprod    the int8 dot product too, with Arm's KleidiAI kernels for the int8 products
+#                                       where the CPU has i8mm (checked at run time; its SME kernels are off)
+# KleidiAI's source is downloaded, and checked against its checksum, on each build. On a CPU with i8mm it makes the first
+# audio sooner and takes about 48 MB more memory; NEUTTS_KLEIDIAI=OFF in this script's environment leaves it out.
 # NEUTTS_CPU_TIER=<tier> in the environment forces a tier the CPU supports, for testing. Other ABIs get one copy, for
 # the NDK's default CPU.
 #
@@ -55,6 +58,8 @@ command -v javac >/dev/null 2>&1 || die "javac (a JDK) is needed for the AAR's J
 command -v zip >/dev/null 2>&1 || die "zip is needed to pack the AAR"
 command -v python3 >/dev/null 2>&1 || die "python3 is needed to pack the AAR"
 command -v cmake >/dev/null 2>&1 || die "CMake 3.20 or newer is needed"
+KLEIDIAI="${NEUTTS_KLEIDIAI:-ON}"
+[[ "$KLEIDIAI" == ON || "$KLEIDIAI" == OFF ]] || die "NEUTTS_KLEIDIAI must be ON or OFF, not '$KLEIDIAI'"
 # The usage report (README.md, "Telemetry"): NEUTTS_OFFICIAL_BUILD=ON only for Neuphonic's releases;
 # NEUTTS_TELEMETRY_URL, where the AAR sends the reports (empty: the AAR has no provider and does nothing).
 # It, NEUTTS_TELEMETRY_DEFAULT and NEUTTS_TELEMETRY_FIELDS override CMakeLists.txt's when set (the URL also when
@@ -97,6 +102,11 @@ configure() {   # configure <build dir> <abi> [CMake options]
         -DNORMALISER_ICU_PREFIX="$ICU_WORK_DIR/$(icu_target "$abi")-trimmed" "$@"
 }
 
+add_library() {   # add_library <lib.a> <other.a>: the other library's objects go into the first
+    printf 'create %s\naddlib %s\naddlib %s\nsave\nend\n' "$1.both" "$1" "$2" | "$BIN/llvm-ar" -M
+    mv "$1.both" "$1"
+}
+
 seal_tier() {   # seal_tier <libggml-cpu.a> <tier> <sealed .a>: every symbol the library defines gets the suffix __<tier>
     local lib="$1" tier="$2" sealed="$3" syms="${3%.a}.syms"
     # The symbols it defines, and its COMDAT groups' signatures (an inline function's group can be named by a symbol
@@ -113,16 +123,16 @@ seal_tier() {   # seal_tier <libggml-cpu.a> <tier> <sealed .a>: every symbol the
     if "$BIN/llvm-objdump" -h "$sealed" | grep -qE '\.(init_array|ctors)'; then die "tier $tier: has static constructors"; fi
 }
 
-# ICU's first build downloads it and also builds it for this computer, with CC and CXX (default clang and clang++).
+# ICU's first build downloads it and also builds it for this computer, with CC and CXX (default cc and c++).
 for abi in $ABIS; do
     if [[ ! -f "$ICU_WORK_DIR/$(icu_target "$abi")-trimmed/lib/libicuuc.a" ]]; then
         for t in make curl unzip; do
             command -v "$t" >/dev/null 2>&1 || die "$t is needed to build ICU"
         done
         if [[ "$(uname -s)" != Darwin ]]; then
-            for c in "${CC:-clang}" "${CXX:-clang++}"; do
+            for c in "${CC:-cc}" "${CXX:-c++}"; do
                 command -v "${c%% *}" >/dev/null 2>&1 ||
-                    die "ICU's build needs a C and C++ compiler for this computer: install clang, or set CC and CXX (CC=gcc CXX=g++)"
+                    die "ICU's build needs a C and C++ compiler for this computer: install GCC or clang, or set CC and CXX (CC=clang CXX=clang++)"
             done
         fi
     fi
@@ -144,11 +154,18 @@ for abi in $ABIS; do
         mkdir -p "$dir-tiers"
         for v in "${TIERS[@]}"; do
             tier="${v%%:*}" march="${v#*:}"
-            log "$abi: ggml's CPU code for tier $tier (${march:-armv8-a})"
-            configure "$dir-cpu-$tier" "$abi" -DGGML_CPU_ARM_ARCH="$march" -DNEUTTS_CLI=OFF
+            kai=OFF
+            [[ "$tier" == a13 ]] && kai="$KLEIDIAI"   # its kernels need the int8 dot product
+            log "$abi: ggml's CPU code for tier $tier (${march:-armv8-a})$([[ $kai == OFF ]] || echo ' with KleidiAI')"
+            configure "$dir-cpu-$tier" "$abi" -DGGML_CPU_ARM_ARCH="$march" -DGGML_CPU_KLEIDIAI="$kai" -DNEUTTS_CLI=OFF
             run "$dir-cpu-$tier.build.log" cmake --build "$dir-cpu-$tier" --target ggml-cpu -j "$JOBS"
             lib="$(find "$dir-cpu-$tier" -name libggml-cpu.a | head -1)"
             [[ -n "$lib" ]] || die "tier $tier: no libggml-cpu.a"
+            if [[ $kai == ON ]]; then
+                kai_lib="$(find "$dir-cpu-$tier" -name libkleidiai.a | head -1)"
+                [[ -n "$kai_lib" ]] || die "tier $tier: no libkleidiai.a"
+                add_library "$lib" "$kai_lib"
+            fi
             seal_tier "$lib" "$tier" "$dir-tiers/libggml-cpu-$tier.a"
             rm -rf "$dir-cpu-$tier"   # only the sealed library is needed
             tiers+=("$dir-tiers/libggml-cpu-$tier.a")

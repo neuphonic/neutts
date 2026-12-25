@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "neutts"
-version = "2.0.1"
+version = "2.1.0"
 authors = [
   { name="neuphonic", email="general@neuphonic.com" },
 ]
@@ -46,7 +46,7 @@ torch = [
     "numpy>=2.2.6",
     "phonemizer>=3.0.0",
     "resemble-perth==1.0.1",
-    "soundfile==0.13.1",
+    "soundfile>=0.13.1",
     "torch>=2.8.0,<2.16",  # neucodec uses torch.jit.script, which 2.16 doesn't have
     "torchao<0.18",  # neucodec's torchtune 0.6.1 doesn't import with 0.18
     "torchaudio>=2.8.0",

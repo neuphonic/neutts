@@ -1,8 +1,9 @@
 // telemetry.h - the usage counts behind neutts_telemetry_report() (README.md, "Telemetry").
 //
-// Counts only: never the text, the audio, a voice's recording or transcript, a file path or anything that names a
-// person. Nothing here writes a file or sends anything: the platform layers (telemetry_apple.m, the AAR's Java) take
-// the report, keep a day's worth and send it.
+// Counts, and the app's identifier, the platform, the processor type and the library version: never the text, the
+// audio, a voice's recording or transcript, a file path or anything that names a person. Nothing here writes a file or
+// sends anything: the platform layers (telemetry_apple.m, the AAR's Java) take the report, keep a day's worth and send
+// it.
 #ifndef NEUTTS_TELEMETRY_H
 #define NEUTTS_TELEMETRY_H
 

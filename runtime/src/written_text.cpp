@@ -45,6 +45,8 @@ template <typename F> void rewrite(Text & t, const Regex & re, F f) { t = re.Rep
 
 bool is_digit(char16_t c) { return c >= u'0' && c <= u'9'; }
 
+bool has(const Text & t, char16_t c) { return t.indexOf(c) >= 0; }
+
 // ---------------------------------------------------------------------------------------------------------------- numbers
 
 // A number as written, in either convention: 1,500.25 or 1.500,25.
@@ -623,6 +625,114 @@ void durations(Text & t, int l) {
     });
 }
 
+// $10-$20, 10 €-20 €, $10-20: a range between two prices, not a minus
+void price_ranges(Text & t, int l) {
+    static const char16_t * const to[LANGS] = {u" to ", u" à ", u" bis ", u" a ", u" a ", u" a ", u"에서 ", u"到", u"から"};
+    static const Text amount(u"([0-9]+(?:[.,][0-9]+)*)"), sign(u"((?:R|US|A|C|HK|NZ|CA|AU)?\\$|[€£¥￥₩])"), begin(u"(?<![\\p{Latin}0-9.,/$€£¥-])"),
+        dash(u"\\s?[-–]\\s?"), suffix(u"([kKmMbB]|bn|tn)?"),
+        end(u"(?![0-9%\\p{Latin}]|[.,/][0-9]|\\s?[-–]\\s?[0-9$€£¥]|\\s*=|\\s?(?:million|billion|trillion|thousand)\\b)");
+    static const Regex both_before(begin + sign + u"\\s?" + amount + suffix + u"(" + dash + u")" + u"\\1\\s?" + amount + suffix + end),
+        both_after(u"(?<![\\p{Latin}0-9.,/$€£¥-]|[$€£¥]\\s)" + amount + u"\\s?([$€£]|円|元|원|달러|ドル)" + dash + amount + u"\\s?\\2(?!\\s*=)"),
+        one_before(begin + sign + u"(\\s?)" + amount + suffix + u"[-–]" + amount + suffix + u"(?!\\s?[$€£%])" + end),
+        one_after(u"(?<![\\p{Latin}0-9.,/$€£¥-]|[$€£¥]\\s)" + amount + u"[-–]" + amount + u"(\\s?[$€£])(?![0-9]|\\s*=)");
+    const auto less = [](const Text & a, const Text & b) {
+        const Text x = read_number(a).whole, y = read_number(b).whole;
+        return x.length() < y.length() || (x.length() == y.length() && x < y);
+    };
+    const auto price = [l](const Text & sign, const Text & n) {
+        return l == DE ? n + u" " + sign : sign + n;
+    };
+    // $10-20k: the size belongs to both
+    rewrite(t, both_before, [&](Match & m) {
+        if (group(m, 4).length() == 3 && !less(group(m, 2), group(m, 5))) return group(m, 0);   // Adult $10 - $5 child
+        const Text size = group(m, 6);
+        return price(group(m, 1), group(m, 2) + (group(m, 3).isEmpty() ? size : group(m, 3))) + to[l] + price(group(m, 1), group(m, 5) + size);
+    });
+    rewrite(t, both_after, [&](Match & m) {
+        const Text unit = (cjk(l) ? u"" : u" ") + group(m, 2);
+        return group(m, 1) + unit + to[l] + group(m, 3) + unit;
+    });
+    rewrite(t, one_before, [&](Match & m) {
+        if (!less(group(m, 3), group(m, 5)) || (l == PT && group(m, 1) == u"R$")) return group(m, 0);
+        const Text size = group(m, 6);
+        return price(group(m, 1), group(m, 3) + (group(m, 4).isEmpty() ? size : group(m, 4))) + to[l] + price(group(m, 1), group(m, 5) + size);
+    });
+    if (l == FR || l == DE || l == IT) {
+        rewrite(t, one_after, [&](Match & m) { return less(group(m, 1), group(m, 2)) ? group(m, 1) + to[l] + group(m, 2) + group(m, 3) : group(m, 0); });
+    }
+}
+
+// USB-C: a letter, not a range from B to C
+void usb_types(Text & t, int l) {
+    if (t.indexOf(u"USB", 3, 0) < 0) return;
+    static const Regex re(u"(?<![\\p{Latin}0-9])USB[-‐‑–]([ABC])(?![\\p{Latin}0-9])");
+    rewrite(t, re, [l](Match & m) {
+        const Text type = group(m, 1);
+        return u"USB " + (l == KO ? Text(type == u"A" ? u"에이" : type == u"B" ? u"비" : u"씨") : type);
+    });
+}
+
+// 14:30에: a time of day before a word such as "at" or "from". 비율 16:10 and 요한복음 3:16 are not times.
+void korean_times(Text & t) {
+    static const Regex re(u"(?<![0-9:.])(?<!(?:비율|스코어|점수|복음|성경|시편|잠언|창세기|계시록|사도행전|전서|후서|로마서)[은는이가]?\\s?)"
+                          u"([01]?[0-9]|2[0-3]):([0-5][0-9])(?=\\s?(?:에(?![가-힣])|에는|에도|에만|에서|부터|까지|쯤|경에?(?![가-힣])|이후|이전|정각|"
+                          u"[과와] [0-9]|입니다|이에요|예요))");
+    rewrite(t, re, [](Match & m) {
+        Text hour = group(m, 1);
+        if (hour.length() == 2 && hour[0] == u'0') hour.remove(0, 1);
+        return hour + u"시" + (group(m, 2) == u"00" ? Text() : u" " + group(m, 2) + u"분");
+    });
+}
+
+// 13812345678 is a mobile number, unless it counts something
+void chinese_mobile(Text & t) {
+    static const Regex re(u"(?<![0-9.,$€£¥￥-])(1[3-9][0-9])([0-9]{4})([0-9]{4})(?![0-9%]|[.,-][0-9]|\\s?(?:[元块人个次年万亿吨米度]|美元|欧元|日元|港元))");
+    t = re.ReplaceAll(t, u"$1-$2-$3");
+}
+
+int32_t digit_value(char16_t c) { return c >= u'０' && c <= u'９' ? c - u'０' : c - u'0'; }
+
+// Emoji are not read. Between two words they make a pause.
+void japanese_emoji(Text & t) {
+    static const Regex marks(u"[\\x{FE0F}\\x{200D}\\x{20E3}]"), between(u"(?<=[\\p{L}\\p{N}])[\\x{2600}-\\x{2667}\\x{2669}-\\x{27BF}\\x{1F000}-\\x{1FAFF}]+(?=[\\p{L}\\p{N}])"),
+        any(u"[\\x{2600}-\\x{2667}\\x{2669}-\\x{27BF}\\x{1F000}-\\x{1FAFF}]");
+    t = marks.ReplaceAll(t, u"");
+    t = between.ReplaceAll(t, u"、");
+    t = any.ReplaceAll(t, u"");
+}
+
+// 14:30, 090-1234-5678, also in full-width digits
+void japanese_times_and_phones(Text & t) {
+    static const Text time(u"([01０１]?[0-9０-９]|[2２][0-3０-３])[:：]([0-5０-５][0-9０-９])"), before(u"(?<![0-9０-９:：.．])"),
+        after(u"(?![0-9０-９:：])");
+    static const Regex span(before + time + u"\\s?[-－–ー−]\\s?" + time + after), one(before + time + after);
+    static const auto clock = [](Match & m, int g) {
+        const Text minutes = group(m, g + 1);
+        const int n = digit_value(minutes[0]) * 10 + digit_value(minutes[1]);
+        Text hour;
+        for (int32_t i = 0; i < group(m, g).length(); ++i) hour += char16_t(u'0' + digit_value(group(m, g)[i]));
+        if (hour.length() == 2 && hour[0] == u'0') hour.remove(0, 1);
+        return hour + u"時" + (n ? normaliser::FromUtf8(std::to_string(n)) + u"分" : Text());
+    };
+    rewrite(t, span, [](Match & m) { return clock(m, 1) + u"から" + clock(m, 3); });
+    rewrite(t, one, [](Match & m) { return clock(m, 1); });
+
+    static const Regex phone(u"(?<![0-9０-９A-Za-z.-])[(（]?([0０][0-9０-９]{1,4})(?:[-－–‐‑−ー]|\\s?[)）]\\s?|[(（])([0-9０-９]{1,4})[-－–‐‑−ー)）]([0-9０-９]{3,4})"
+                             u"(?![0-9０-９A-Za-z]|[-－–‐‑−.][0-9０-９])");
+    rewrite(t, phone, [](Match & m) {
+        static const char16_t * const said[10] = {u"ゼロ", u"イチ", u"ニー", u"サン", u"ヨン", u"ゴー", u"ロク", u"ナナ", u"ハチ", u"キュー"};
+        const int32_t digits = group(m, 1).length() + group(m, 2).length() + group(m, 3).length();
+        if (digits < 10 || digits > 11) return group(m, 0);
+        Text out;
+        for (int g = 1; g <= 3; ++g) {
+            const Text part = group(m, g);
+            for (int32_t i = 0; i < part.length(); ++i) out += Text(i ? u" " : u"") + said[digit_value(part[i])];
+            if (g < 3) out += u"、";
+        }
+        return out;
+    });
+}
+
 void for_example(Text & t, int l) {
     static const Regex re(u"(?<![\\p{L}0-9.])([pP])\\.\\s?(ex|ej|es)\\.(?![\\p{L}0-9])");
     static const char16_t * const abbreviations[LANGS] = {u"", u"ex", u"", u"ej", u"ex", u"es", u"", u"", u""};
@@ -663,6 +773,113 @@ void plain_letters(Text & t, int l) {
     if (from == 0) return;
     out.append(t, from, t.length() - from);
     t = out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------- English
+
+// The English normaliser drops U+E000. Put after a word's first letter, it keeps the word from matching an
+// abbreviation the word only looks like ("egg." is not "e.g.", "a pro." is not "a professional").
+const Text kKeep(u"\uE000");
+
+Text kept(const Text & word) { return Text(word, 0, 1) + kKeep + Text(word, 1); }
+
+bool english_unit(const Text & w) {
+    static const std::unordered_set<std::string> units = {"km", "mm", "cm", "mi", "ft", "mg", "kg", "ng", "ml", "mL",
+        "mb", "MB", "kb", "KB", "gb", "GB", "Mb", "Gb", "mmol", "mol", "kWh", "kW", "kJ", "rev", "deg", "hr", "hrs", "sec",
+        "min", "dl", "dL", "m2", "m3", "day", "week", "month", "year", "cm2", "ha"};
+    return units.count(normaliser::ToUtf8(w)) > 0;
+}
+
+// miles/hour, euros/person: a slash before these is read "per"
+bool per_word(const Text & w) {
+    static const std::unordered_set<std::string> words = {"hour", "hours", "second", "seconds", "minute", "minutes",
+        "day", "days", "week", "weeks", "month", "months", "year", "years", "annum", "night", "person", "head", "capita",
+        "gallon", "gallons", "litre", "litres", "liter", "liters", "mile", "miles", "unit", "piece", "kilo", "pound"};
+    Text lower(w);
+    return words.count(normaliser::ToUtf8(lower.toLower())) > 0;
+}
+
+// Readings the English normaliser gets wrong: words that look like abbreviations, titles and
+// references before a number, ranges, scores, decades, w/ and w/o, WWII, Roman numerals after a heading word, and a
+// slash between two words. It runs before the first audio, so a rule is tried only on a text with a character it needs.
+void english_readings(Text & t, bool digit) {
+    const bool dot = has(t, u'.'), slashes = has(t, u'/');
+    static const Regex eg_ie(u"\\b(?:[eE](?=\\p{Ll}g\\.)|[iI](?=\\p{Ll}e\\.))");   // egg. ice.
+    if (dot) rewrite(t, eg_ie, [](Match & m) { return group(m, 0) + kKeep; });
+    static const Regex sentence_end(u"(?<![0-9]\\s)\\b(?:(pro|rep|gent|ind)(?=\\.(?:\\s*$|[\"'”’)]|\\s+[\"'“‘(]?\\p{Lu}))"
+                                    u"|(figs?)(?=\\.(?:\\s*$|[\"'”’)]|\\s+[\"'“‘(]?(?!\\p{Lu}[0-9]*\\b)\\p{Lu}))"
+                                    u"|(gen|hon|col|maj|rev)(?=\\.(?:\\s*$|[\"”])))");   // "hon. Friend", "fig. A" stay abbreviations
+    if (dot) rewrite(t, sentence_end, [](Match & m) { return kept(group(m, 0)); });
+
+    static const Regex title(u"\\b(Gov|Sen|Pres|Cpl|Adm|Pvt|Supt|Cmdr|Cdr|Insp)\\.\\s+(?=\\p{Lu})");
+    if (dot) rewrite(t, title, [](Match & m) {
+        static const std::map<std::string, const char16_t *> full = {{"Gov", u"Governor"}, {"Sen", u"Senator"},
+            {"Pres", u"President"}, {"Cpl", u"Corporal"}, {"Adm", u"Admiral"}, {"Pvt", u"Private"},
+            {"Supt", u"Superintendent"}, {"Cmdr", u"Commander"}, {"Cdr", u"Commander"}, {"Insp", u"Inspector"}};
+        return Text(full.at(normaliser::ToUtf8(group(m, 1)))) + u" ";
+    });
+    static const Regex page(u"(?:(?<![0-9]\\s?)\\b(pp?|Sect?)|(?:(?<=^)|(?<=[(;,:]\\s?)|(?<=\\b(?:[sS]ee|[rR]ead|[iI]n|[uU]nder|of|to|by|with|and|per)\\s))(Art))\\.\\s?(?=[0-9])");
+    if (dot && digit) rewrite(t, page, [](Match & m) {
+        const Text w = group(m, 1).isEmpty() ? group(m, 2) : group(m, 1);
+        return Text(w == u"p" ? u"page " : w == u"pp" ? u"pages " : w == u"Art" ? u"Article " : u"Section ");
+    });
+
+    static const Regex ranges[] = {
+        Regex(u"(?<![\\p{L}0-9.,/-])([0-9]+\\.[0-9]+)(?:[-–]| [-–] )([0-9]+(?:\\.[0-9]+)?)(?![0-9.,]*[0-9]|[-–]|\\s*=)"),
+        Regex(u"(?<![\\p{L}0-9.,/-])([0-9]+)[-–]([0-9]+\\.[0-9]+)(?![0-9.,]*[0-9]|[-–]|\\s*=)"),
+        Regex(u"(?<![\\p{L}0-9.,/-])([0-9]{1,3}(?:,[0-9]{3})+)(?:[-–]| [-–] )([0-9]{1,3}(?:,[0-9]{3})+)(?![0-9.,]*[0-9]|[-–]|\\s*=)")};
+    if (digit) {
+        for (const Regex & r : ranges) t = r.ReplaceAll(t, u"$1 to $2");
+    }
+    static const Regex score(u"(?<![\\p{L}0-9./$£€¥-])((?!1/)[0-9]+(?:\\.[0-9]+)?/100|[0-9]+\\.[0-9]+/(?:4|5|10|20))"
+                             u"(?![0-9/]|\\.[0-9]|\\s?(?:g|kg|ml|mL|l|L|m|km|cm|mm)\\b)");
+    if (digit && slashes) rewrite(t, score, [](Match & m) {
+        Text s = group(m, 1);
+        const int32_t at = s.indexOf(u'/');
+        return Text(s, 0, at) + u" out of " + Text(s, at + 1);
+    });
+    static const Regex decade(u"(?<![\\p{L}0-9.,'’-])([0-9]*0)['’]s\\b");   // 1990's, 360's; not Y100's
+    if (digit) t = decade.ReplaceAll(t, u"$1s");
+
+    static const Regex with_without[] = {Regex(u"\\b[wW]/o\\b"), Regex(u"(?:\\bw|(?<![0-9]\\s?)\\bW)/(?=\\s|\\p{L}{2})(?!(?:kg|mm|cm|km|mK|sr)(?![\\p{L}]))"), Regex(u"\\bc/o\\b"),
+                                         Regex(u"\\b[nN]/[aA]\\b")};
+    static const char16_t * const said[] = {u"without", u"with ", u"care of", u"N A"};
+    if (slashes) {
+        for (int i = 0; i < 4; ++i) t = with_without[i].ReplaceAll(t, said[i]);
+    }
+
+    // 64 km / h, 5 mg/kg: after a number, a slash between two units is read "per"
+    static const Regex unit_per(u"(?<=[0-9]\\s?)(km|cm|mm|m|mi|ft|kg|mg|g|ml|mL|l|L|kWh|kW|W|KB|MB|GB|Mb|Gb)\\s*/\\s*"
+                                u"(hr|h|sec|s|min|kg|g|mL|ml|L|l|day|week|month|year|yr)(?![\\p{L}0-9/²³])");
+    if (digit && slashes) rewrite(t, unit_per, [](Match & m) {
+        static const std::map<std::string, const char16_t *> word = {{"h", u"hour"}, {"hr", u"hour"}, {"s", u"second"},
+            {"sec", u"second"}, {"min", u"minute"}, {"kg", u"kilogram"}, {"g", u"gram"}, {"ml", u"milliliter"},
+            {"mL", u"milliliter"}, {"l", u"liter"}, {"L", u"liter"}, {"day", u"day"}, {"week", u"week"},
+            {"month", u"month"}, {"year", u"year"}, {"yr", u"year"}};
+        return group(m, 1) + u" per " + word.at(normaliser::ToUtf8(group(m, 2)));
+    });
+
+    static const Regex ww(u"\\bWWI(I?)\\b");
+    if (t.indexOf(u"WWI", 3, 0) >= 0) rewrite(t, ww, [](Match & m) { return Text(group(m, 1).isEmpty() ? u"World War one" : u"World War two"); });
+    // a lone V or X after Level, Group, Class and the like can be a name ("Level X")
+    static const Regex heading(u"\\b(?:(Act|Scene|Part|Book|Volume|Title|Article|Section|Schedule|Appendix) (V|X)|"
+                               u"(Act|Scene|Part|Book|Volume|Phase|Stage|Class|Title|Article|Section|Group|Level|"
+                               u"Division|Schedule|Appendix|Tier) (II|III|IV|VI|VII|VIII|IX|XI|XII))\\b(?!['’]|\\.\\p{Lu})");
+    if (has(t, u'I') || has(t, u'V') || has(t, u'X')) rewrite(t, heading, [](Match & m) {
+        static const std::map<std::string, const char16_t *> roman = {{"II", u"2"}, {"III", u"3"}, {"IV", u"4"},
+            {"V", u"5"}, {"VI", u"6"}, {"VII", u"7"}, {"VIII", u"8"}, {"IX", u"9"}, {"X", u"10"}, {"XI", u"11"}, {"XII", u"12"}};
+        const bool lone = !group(m, 1).isEmpty();
+        return group(m, lone ? 1 : 3) + u" " + roman.at(normaliser::ToUtf8(group(m, lone ? 2 : 4)));
+    });
+
+    // and/or, he/she: one slash between two words of letters; paths, addresses, units and words in capitals keep it
+    static const Regex slash(u"(?<![\\p{L}0-9./:@_~\\\\-])(\\p{L}{2,})/(\\p{L}{2,})(?![\\p{L}0-9/._@-])");
+    if (slashes) rewrite(t, slash, [](Match & m) {
+        const Text a = group(m, 1), b = group(m, 2);
+        Text upper_a(a), upper_b(b);
+        const bool capitals = upper_a.toUpper() == a || upper_b.toUpper() == b;
+        return capitals || english_unit(a) || english_unit(b) || per_word(b) ? group(m, 0) : a + u" " + b;
+    });
 }
 
 // --------------------------------------------------------------------------------------------------------------- capitals
@@ -897,13 +1114,21 @@ std::string neutts_written_text(const std::string & text, const std::string & is
         sign = sign || c >= 0x80;
         caps = caps || (c >= 'A' && c <= 'Z');
     }
-    if (!digit && !sign && !caps && text.find('.') == std::string::npos) return text;
+    const bool slash = l == EN && text.find('/') != std::string::npos;
+    if (!digit && !sign && !caps && !slash && text.find('.') == std::string::npos) return text;
 
     Text t = normaliser::FromUtf8(text);
     if (sign) plain_letters(t, l);
+    if (l == EN) english_readings(t, digit);
+    if (caps) usb_types(t, l);
+    if (l == JA && sign) japanese_emoji(t);
+    if (l == JA && (digit || sign)) japanese_times_and_phones(t);
     if (digit) {
         isbn(t, l);
         long_numbers(t, l);
+        price_ranges(t, l);
+        if (l == KO) korean_times(t);
+        if (l == ZH) chinese_mobile(t);
         signs(t, l);
         times_of_day(t, l);
         durations(t, l);
