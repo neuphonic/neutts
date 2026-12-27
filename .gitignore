@@ -214,3 +214,6 @@ __marimo__/
 
 # Models saved by examples/finetune.py
 /checkpoints/
+
+# Saved by examples/web_ui
+examples/web_ui/data/
