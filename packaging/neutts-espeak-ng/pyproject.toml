@@ -1,0 +1,40 @@
+[build-system]
+requires = ["scikit-build-core>=0.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "neutts-espeak-ng"
+version = "1.52.0.1"
+description = "eSpeak NG 1.52.0.1 (commit 69bfd1ef) built as a shared library with its data, for neutts's phonemizer."
+readme = "README.md"
+requires-python = ">=3.8"
+license = "GPL-3.0-or-later"
+license-files = ["COPYING", "src/espeak-ng/COPYING*", "src/sonic/LICENSE"]
+authors = [{ name = "neuphonic", email = "general@neuphonic.com" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+
+[project.urls]
+"eSpeak NG" = "https://github.com/espeak-ng/espeak-ng/tree/69bfd1efde0236654ccc117a28d04aef27673a30"
+Repository = "https://github.com/neuphonic/neutts"
+
+[tool.scikit-build]
+wheel.packages = ["neutts_espeak_ng"]
+# The library is loaded with ctypes: one wheel per system serves every Python
+wheel.py-api = "py3"
+# src/ is not in git (fetch_sources.sh puts it there), but the sdist must carry the full source
+sdist.include = ["src/"]
+sdist.exclude = ["dist/", "wheelhouse/", "build/"]
+
+[tool.cibuildwheel]
+build = "cp312-*"
+skip = "*-musllinux_* *-manylinux_i686 *-win32"
+manylinux-x86_64-image = "manylinux2014"
+manylinux-aarch64-image = "manylinux2014"
+test-requires = ["phonemizer==3.6.0"]
+test-command = "python {project}/tests/check_phonemes.py"

@@ -1,4 +1,4 @@
-from neutts.neutts import NeuTTS
+from neutts import NeuTTS
 
 
 class NeuTTSAir(NeuTTS):

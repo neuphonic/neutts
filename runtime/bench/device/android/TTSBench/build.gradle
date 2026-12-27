@@ -1,0 +1,8 @@
+plugins {
+    id "com.android.application" version "8.7.3" apply false
+}
+
+// Build output under the repository's build/ folder, like every other build.
+allprojects {
+    layout.buildDirectory = file("${rootDir}/../../../../../build/device-bench/gradle/${project.name}")
+}

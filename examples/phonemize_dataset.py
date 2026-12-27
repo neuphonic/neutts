@@ -2,17 +2,8 @@ from functools import partial
 
 from datasets import load_dataset, load_from_disk
 from fire import Fire
-from phonemizer.backend import EspeakBackend
 
-
-def build_phonemizer(language):
-    return EspeakBackend(
-        language=language,
-        preserve_punctuation=True,
-        with_stress=True,
-        words_mismatch="ignore",
-        language_switch="remove-flags",
-    )
+from neutts.phonemizers import BasePhonemizer
 
 
 def normalize_phones(phones):
@@ -51,7 +42,8 @@ def main(
     if text_column not in phonemized_dataset.column_names:
         raise ValueError(f"Dataset must contain a `{text_column}` column.")
 
-    g2p = build_phonemizer(language)
+    # the phonemizer that NeuTTS uses for inference, with the espeak-ng that neutts installs
+    g2p = BasePhonemizer(language)
     phonemized_dataset = phonemized_dataset.map(
         partial(
             phonemize_sample,

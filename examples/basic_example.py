@@ -4,7 +4,19 @@ from neutts import NeuTTS
 import torch
 
 
-def main(input_text, ref_audio_path, ref_text, backbone, output_path="output.wav"):
+def main(
+    input_text,
+    ref_audio_path,
+    ref_text,
+    backbone,
+    device,
+    codec,
+    codec_device,
+    seed,
+    temperature,
+    top_k,
+    output_path="output.wav",
+):
     if not ref_audio_path or not ref_text:
         print("No reference audio or text provided.")
         return None
@@ -12,9 +24,10 @@ def main(input_text, ref_audio_path, ref_text, backbone, output_path="output.wav
     # Initialize NeuTTS with the desired model and codec
     tts = NeuTTS(
         backbone_repo=backbone,
-        backbone_device="cpu",
-        codec_repo="neuphonic/neucodec",
-        codec_device="cpu",
+        backbone_device=device,
+        codec_repo=codec,
+        codec_device=codec_device,
+        seed=seed,
     )
 
     # Check if ref_text is a path if it is read it if not just return string
@@ -22,16 +35,17 @@ def main(input_text, ref_audio_path, ref_text, backbone, output_path="output.wav
         with open(ref_text, "r") as f:
             ref_text = f.read().strip()
 
-    if not os.path.exists(ref_audio_path.replace(".wav", ".pt")):
+    ref_codes_path = os.path.splitext(ref_audio_path)[0] + ".pt"
+    if not os.path.exists(ref_codes_path):
         print("Encoding reference audio")
         ref_codes = tts.encode_reference(ref_audio_path)
-        torch.save(ref_codes, ref_audio_path.replace(".wav", ".pt"))
+        torch.save(ref_codes, ref_codes_path)
     else:
         print("Loading pre-encoded reference audio")
-        ref_codes = torch.load(ref_audio_path.replace(".wav", ".pt"))
+        ref_codes = torch.load(ref_codes_path)
 
     print(f"Generating audio for input text: {input_text}")
-    wav = tts.infer(input_text, ref_codes, ref_text)
+    wav = tts.infer(input_text, ref_codes, ref_text, temperature=temperature, top_k=top_k)
 
     print(f"Saving output to {output_path}")
     sf.write(output_path, wav, 24000)
@@ -69,11 +83,53 @@ if __name__ == "__main__":
         default="neuphonic/neutts-nano",
         help="Huggingface repo containing the backbone checkpoint",
     )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="cpu",
+        help="Device for the backbone, e.g. cpu, mps, cuda",
+    )
+    parser.add_argument(
+        "--codec",
+        type=str,
+        default="neuphonic/neucodec",
+        help="Huggingface repo containing the codec checkpoint",
+    )
+    parser.add_argument(
+        "--codec_device",
+        type=str,
+        default="cpu",
+        help="Device for the codec, e.g. cpu, mps, cuda (onnx codecs are cpu only)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Optional seed for reproducible generation",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=1.0,
+        help="Sampling temperature",
+    )
+    parser.add_argument(
+        "--top_k",
+        type=int,
+        default=50,
+        help="Top-K sampling cutoff",
+    )
     args = parser.parse_args()
     main(
         input_text=args.input_text,
         ref_audio_path=args.ref_audio,
         ref_text=args.ref_text,
         backbone=args.backbone,
+        device=args.device,
+        codec=args.codec,
+        codec_device=args.codec_device,
+        seed=args.seed,
+        temperature=args.temperature,
+        top_k=args.top_k,
         output_path=args.output_path,
     )

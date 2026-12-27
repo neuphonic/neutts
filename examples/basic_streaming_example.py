@@ -29,9 +29,7 @@ def audio_player_thread(audio_queue, stream, prefill_chunks=0):
             audio_queue.task_done()
             return
         for i in range(0, len(chunk), PLAYBACK_CHUNK_BYTES):
-            stream.write(
-                chunk[i : i + PLAYBACK_CHUNK_BYTES], exception_on_underflow=False
-            )
+            stream.write(chunk[i : i + PLAYBACK_CHUNK_BYTES], exception_on_underflow=False)
         audio_queue.task_done()
 
     while True:
@@ -47,44 +45,49 @@ def audio_player_thread(audio_queue, stream, prefill_chunks=0):
         audio_queue.task_done()
 
 
-def main(input_text, ref_codes_path, ref_text, backbone):
+def main(
+    input_text,
+    ref_codes_path,
+    ref_text,
+    backbone,
+    device,
+    codec,
+    codec_device,
+    seed,
+    temperature,
+    top_k,
+    language=None,
+):
 
-    assert backbone in [
-        "neuphonic/neutts-air-q4-gguf",
-        "neuphonic/neutts-air-q8-gguf",
-        "neuphonic/neutts-nano-q4-gguf",
-        "neuphonic/neutts-nano-q8-gguf",
-        "neuphonic/neutts-nano-french-q4-gguf",
-        "neuphonic/neutts-nano-french-q8-gguf",
-        "neuphonic/neutts-nano-spanish-q4-gguf",
-        "neuphonic/neutts-nano-spanish-q8-gguf",
-        "neuphonic/neutts-nano-german-q4-gguf",
-        "neuphonic/neutts-nano-german-q8-gguf",
-    ], "Must be a GGUF ckpt as streaming is only currently supported by llama-cpp."
+    assert backbone.lower().endswith(
+        "gguf"
+    ), "Must be a GGUF ckpt as streaming is only currently supported by llama-cpp."
+    if not ref_codes_path or not os.path.isfile(ref_codes_path):
+        raise FileNotFoundError(
+            f"No pre-encoded reference at {ref_codes_path!r}: make one with examples.encode_reference"
+        )
+    ref_codes = torch.load(ref_codes_path)
 
     # Initialize NeuTTS with the desired model and codec
     tts = NeuTTS(
         backbone_repo=backbone,
-        backbone_device="cpu",
-        codec_repo="neuphonic/neucodec-onnx-decoder",
-        codec_device="cpu",
+        backbone_device=device,
+        codec_repo=codec,
+        codec_device=codec_device,
+        language=language,
+        seed=seed,
     )
 
     input_text = _read_if_path(input_text)
     ref_text = _read_if_path(ref_text)
 
-    ref_codes = None
-    if ref_codes_path and os.path.exists(ref_codes_path):
-        ref_codes = torch.load(ref_codes_path)
-
     print(f"Generating audio for input text: {input_text}")
     p = pyaudio.PyAudio()
-    stream = p.open(
-        format=pyaudio.paInt16, channels=1, rate=tts.sample_rate, output=True
-    )
+    stream = p.open(format=pyaudio.paInt16, channels=1, rate=tts.sample_rate, output=True)
 
     audio_queue = queue.Queue()
-    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream))
+    # A daemon thread lets an error in this one end the program
+    player = threading.Thread(target=audio_player_thread, args=(audio_queue, stream), daemon=True)
     player.start()
 
     total_audio_samples = 0
@@ -96,7 +99,9 @@ def main(input_text, ref_codes_path, ref_text, backbone):
     print("Streaming...")
     print("-" * 80)
 
-    for chunk in tts.infer_stream(input_text, ref_codes, ref_text):
+    for chunk in tts.infer_stream(
+        input_text, ref_codes, ref_text, temperature=temperature, top_k=top_k
+    ):
         chunk_count += 1
         now = time.perf_counter()
         gen_duration = now - last_yield_time
@@ -175,16 +180,52 @@ if __name__ == "__main__":
         help="Reference text corresponding to the reference audio",
     )
     parser.add_argument(
-        "--output_path",
-        type=str,
-        default="output.wav",
-        help="Path to save the output audio",
-    )
-    parser.add_argument(
         "--backbone",
         type=str,
         default="neuphonic/neutts-nano-q8-gguf",
-        help="Huggingface repo containing the backbone checkpoint. Must be GGUF.",
+        help="Huggingface repo or local path containing the backbone checkpoint. Must be GGUF.",
+    )
+    parser.add_argument(
+        "--language",
+        type=str,
+        default=None,
+        help="eSpeak language code, e.g. en-us, fr-fr; needed for a local GGUF",
+    )
+    parser.add_argument(
+        "--device",
+        type=str,
+        default="cpu",
+        help="Device for the backbone, e.g. cpu, mps, cuda",
+    )
+    parser.add_argument(
+        "--codec",
+        type=str,
+        default="neuphonic/neucodec-onnx-decoder",
+        help="Huggingface repo containing the codec checkpoint",
+    )
+    parser.add_argument(
+        "--codec_device",
+        type=str,
+        default="cpu",
+        help="Device for the codec, e.g. cpu, mps, cuda (onnx codecs are cpu only)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Optional seed for reproducible generation",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=1.0,
+        help="Sampling temperature",
+    )
+    parser.add_argument(
+        "--top_k",
+        type=int,
+        default=50,
+        help="Top-K sampling cutoff",
     )
     args = parser.parse_args()
     main(
@@ -192,4 +233,11 @@ if __name__ == "__main__":
         ref_codes_path=args.ref_codes,
         ref_text=args.ref_text,
         backbone=args.backbone,
+        device=args.device,
+        codec=args.codec,
+        codec_device=args.codec_device,
+        seed=args.seed,
+        temperature=args.temperature,
+        top_k=args.top_k,
+        language=args.language,
     )

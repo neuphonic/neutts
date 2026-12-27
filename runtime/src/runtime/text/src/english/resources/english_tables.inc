@@ -1,0 +1,820 @@
+inline constexpr AbbreviationSpec kAbbreviations[] = {
+    {u"\\b(?:CO|co|Co)\\.(?:UK|uk|Uk)\\b", 0, u"co, dot U K", 0},
+    {u"\\bmrs\\.", 0, u"Missus", 1},
+    {u"\\bmr\\.", 0, u"Mister", 1},
+    {u"\\bdrs\\.", 0, u"Doctors", 1},
+    {u"\\bjr\\.", 0, u"junior", 2},
+    {u"\\bsr\\.", 0, u"senior", 2},
+    {u"\\brev\\.", 0, u"Reverend", 1},
+    {u"\\bhon\\.", 0, u"Honorable", 1},
+    {u"\\bsgt\\.", 0, u"Sergeant", 1},
+    {u"\\bcapt\\.", 0, u"Captain", 1},
+    {u"\\bmaj\\.", 0, u"Major", 1},
+    {u"\\bcol\\.", 0, u"Colonel", 1},
+    {u"\\blt\\.", 0, u"Lieutenant", 1},
+    {u"\\bgen\\.", 0, u"General", 1},
+    {u"\\blb\\.", 0, u"pounds", 2},
+    {u"\\brep\\.", 0, u"representative", 1},
+    {u"\\bave\\.", 0, u"avenue", 2},
+    {u"\\bjan\\.", 0, u"January", 2},
+    {u"\\bfeb\\.", 0, u"February", 2},
+    {u"\\bmar\\.", 0, u"March", 2},
+    {u"\\bapr\\.", 0, u"April", 2},
+    {u"\\bjun\\.", 0, u"June", 2},
+    {u"\\bjul\\.", 0, u"July", 2},
+    {u"\\baug\\.", 0, u"August", 2},
+    {u"\\bsep\\.", 0, u"September", 2},
+    {u"\\boct\\.", 0, u"October", 2},
+    {u"\\bnov\\.", 0, u"November", 2},
+    {u"\\bdec\\.", 0, u"December", 2},
+    {u"\\bltd\\.", 0, u"limited", 2},
+    {u"\\bfig\\.", 0, u"figure", 1},
+    {u"\\bfigs\\.", 0, u"figures", 1},
+    {u"\\bgent\\.", 0, u"gentlemen", 2},
+    {u"\\besq\\.", 0, u"esquire", 2},
+    {u"\\bbros\\.", 0, u"brothers", 2},
+    {u"\\bind\\.", 0, u"independent", 2},
+    {u"\\bmme\\.", 0, u"Madame", 1},
+    {u"\\bpro\\.", 0, u"professional", 2},
+    {u"\\bvs\\.", 0, u"versus", 1},
+    {u"\\bprof\\.", 0, u"Professor", 1},
+    {u"\\bMrs\\.", 0, u"Missus", 1},
+    {u"\\bMr\\.", 0, u"Mister", 1},
+    {u"\\bDrs\\.", 0, u"Doctors", 1},
+    {u"\\bCo\\.", 0, u"co", 2},
+    {u"\\bCO\\.", 0, u"C O", 2},
+    {u"\\bJr\\.", 0, u"junior", 2},
+    {u"\\bSr\\.", 0, u"senior", 2},
+    {u"\\bRd\\.", 0, u"Road", 2},
+    {u"\\bLn\\.", 0, u"Lane", 2},
+    {u"\\bBlvd\\.", 0, u"Boulevard", 2},
+    {u"\\bRev\\.", 0, u"Reverend", 1},
+    {u"\\bHon\\.", 0, u"Honorable", 1},
+    {u"\\bSgt\\.", 0, u"Sergeant", 1},
+    {u"\\bCapt\\.", 0, u"Captain", 1},
+    {u"\\bMaj\\.", 0, u"Major", 1},
+    {u"\\bCol\\.", 0, u"Colonel", 1},
+    {u"\\bLt\\.", 0, u"Lieutenant", 1},
+    {u"\\bGen\\.", 0, u"General", 1},
+    {u"\\bProf\\.", 0, u"Professor", 1},
+    {u"\\bRep\\.", 0, u"representative", 1},
+    {u"\\bAve\\.", 0, u"Avenue", 2},
+    {u"\\bJan\\.", 0, u"January", 2},
+    {u"\\bFeb\\.", 0, u"February", 2},
+    {u"\\bMar\\.", 0, u"March", 2},
+    {u"\\bApr\\.", 0, u"April", 2},
+    {u"\\bJun\\.", 0, u"June", 2},
+    {u"\\bJul\\.", 0, u"July", 2},
+    {u"\\bAug\\.", 0, u"August", 2},
+    {u"\\bSep\\.", 0, u"September", 2},
+    {u"\\bOct\\.", 0, u"October", 2},
+    {u"\\bNov\\.", 0, u"November", 2},
+    {u"\\bDec\\.", 0, u"December", 2},
+    {u"\\bLtd\\.", 0, u"limited", 2},
+    {u"\\bFig\\.", 0, u"figure", 1},
+    {u"\\bFigs\\.", 0, u"figures", 1},
+    {u"\\bGent\\.", 0, u"gentlemen", 2},
+    {u"\\bEsq\\.", 0, u"esquire", 2},
+    {u"\\bBros\\.", 0, u"brothers", 2},
+    {u"\\bMme\\.", 0, u"Madame", 1},
+    {u"\\bVs\\.", 0, u"versus", 1},
+    {u"\\bProf\\.", 0, u"Professor", 1},
+    {u"\\bkg\\.", 0, u"kilograms", 2},
+    {u"\\b\u03BCg\\.", 0, u"micrograms", 2},
+    {u"\\bng\\.", 0, u"nanograms", 2},
+    {u"\\bmg\\.", 0, u"milligrams", 2},
+    {u"\\blb\\.", 0, u"pounds", 2},
+    {u"\\bcm\\.", 0, u"centimeters", 2},
+    {u"\\bkhz\\.", 0, u"kilohertz", 2},
+    {u"\\bmph\\.", 0, u"miles per hour", 2},
+    {u"\\bkm\\.", 0, u"kilometers", 2},
+    {u"\\betc\\.", 0, u"etcetera", 2},
+    {u"\\bInc\\.", 0, u"Ink", 2},
+    {u"\\be.g\\.", 0, u"for example", 1},
+    {u"\\bi.e\\.", 0, u"that is", 1},
+    {u"\\bpp\\.", 0, u"pages", 1},
+    {u"\\bblvd\\.", 0, u"boulevard", 2},
+    {u"\\bBlvd\\.", 0, u"Boulevard", 2},
+    {u"\\bPh.D\\.", 0, u"P H D", 2},
+    {u"(?<![0-9][ \\-\\.])\\b999\\.(?![ \\-\\.][0-9])", 0, u"nine nine nine.", 0},
+    {u"(?<![0-9][ \\-\\.])\\b911\\.(?![ \\-\\.][0-9])", 0, u"nine one one.", 0},
+};
+inline constexpr size_t kAbbreviationsSize = 99;
+inline constexpr AbbreviationSpec kShortenings[] = {
+    {u"\\bmg/dL\\b", 0, u"milligrams per deciliter", 0},
+    {u"\\bmg/dl\\b", 0, u"milligrams per deciliter", 0},
+    {u"\\bmmol/L\\b", 0, u"millimoles per liter", 0},
+    {u"\\bJan\\b", 0, u"January", 0},
+    {u"\\bFeb\\b", 0, u"February", 0},
+    {u"\\bMar\\b", 0, u"March", 0},
+    {u"\\bApr\\b", 0, u"April", 0},
+    {u"\\bJun\\b", 0, u"June", 0},
+    {u"\\bJul\\b", 0, u"July", 0},
+    {u"\\bAug\\b", 0, u"August", 0},
+    {u"\\bSep\\b", 0, u"September", 0},
+    {u"\\bOct\\b", 0, u"October", 0},
+    {u"\\bNov\\b", 0, u"November", 0},
+    {u"\\bDec\\b", 0, u"December", 0},
+    {u"\\bMon\\b", 0, u"Monday", 0},
+    {u"\\bTues\\b", 0, u"Tuesday", 0},
+    {u"\\bThurs\\b", 0, u"Thursday", 0},
+    {u"\\bFri\\b", 0, u"Friday", 0},
+    {u"\\bmon\\b", 0, u"Monday", 0},
+    {u"\\btues\\b", 0, u"Tuesday", 0},
+    {u"\\bthurs\\b", 0, u"Thursday", 0},
+    {u"\\bfri\\b", 0, u"Friday", 0},
+    {u"\\bmrs\\b", 0, u"Missus", 0},
+    {u"\\bmr\\b", 0, u"Mister", 0},
+    {u"\\bdrs\\b", 0, u"Doctors", 0},
+    {u"\\bjr\\b", 0, u"junior", 0},
+    {u"\\bsr\\b", 0, u"senior", 0},
+    {u"\\bsgt\\b", 0, u"Sergeant", 0},
+    {u"\\bcapt\\b", 0, u"Captain", 0},
+    {u"\\bcol\\b", 0, u"Colonel", 0},
+    {u"\\bprof\\b", 0, u"Professor", 0},
+    {u"\\bave\\b", 0, u"avenue", 0},
+    {u"\\bjan\\b", 0, u"January", 0},
+    {u"\\bfeb\\b", 0, u"February", 0},
+    {u"\\bapr\\b", 0, u"April", 0},
+    {u"\\bjun\\b", 0, u"June", 0},
+    {u"\\bjul\\b", 0, u"July", 0},
+    {u"\\baug\\b", 0, u"August", 0},
+    {u"\\bsep\\b", 0, u"September", 0},
+    {u"\\boct\\b", 0, u"October", 0},
+    {u"\\bnov\\b", 0, u"November", 0},
+    {u"\\bdec\\b", 0, u"December", 0},
+    {u"\\bltd\\b", 0, u"limited", 0},
+    {u"\\bmme\\b", 0, u"Madame", 0},
+    {u"\\bvs\\b", 0, u"versus", 0},
+    {u"\\bprof\\b", 0, u"Professor", 0},
+    {u"\\bMrs\\b", 0, u"Missus", 0},
+    {u"\\bMr\\b", 0, u"Mister", 0},
+    {u"\\bDrs\\b", 0, u"Doctors", 0},
+    {u"\\bJr\\b", 0, u"junior", 0},
+    {u"\\bSr\\b", 0, u"senior", 0},
+    {u"\\bSgt\\b", 0, u"Sergeant", 0},
+    {u"\\bCapt\\b", 0, u"Captain", 0},
+    {u"\\bCol\\b", 0, u"Colonel", 0},
+    {u"\\bProf\\b", 0, u"Professor", 0},
+    {u"\\bAve\\b", 0, u"Avenue", 0},
+    {u"\\bRd\\b", 0, u"Road", 0},
+    {u"\\bBlvd\\b", 0, u"Boulevard", 0},
+    {u"\\bLn\\b", 0, u"Lane", 0},
+    {u"\\bLtd\\b", 0, u"limited", 0},
+    {u"\\bMme\\b", 0, u"Madame", 0},
+    {u"\\bVs\\b", 0, u"versus", 0},
+    {u"\\bProf\\b", 0, u"Professor", 0},
+    {u"\\bkg\\b", 0, u"kilograms", 0},
+    {u"\\bmg\\b", 0, u"milligrams", 0},
+    {u"\\b\u03BCg\\b", 0, u"micrograms", 0},
+    {u"\\bng\\b", 0, u"nanograms", 0},
+    {u"\\blb\\b", 0, u"pounds", 0},
+    {u"\\bcm\\b", 0, u"centimeters", 0},
+    {u"\\bkhz\\b", 0, u"kilohertz", 0},
+    {u"\\bmph\\b", 0, u"miles per hour", 0},
+    {u"\\bkm/h\\b", 0, u"kilometers per hour", 0},
+    {u"\\bkm\\b", 0, u"kilometers", 0},
+    {u"\\bkph\\b", 0, u"kilometers per hour", 0},
+    {u"\\betc\\b", 0, u"etcetera", 0},
+    {u"\\bhrs\\b", 0, u"hours", 0},
+    {u"(?<![0-9][ \\-\\.])\\b999\\b(?![ \\-\\.][0-9])", 0, u"nine nine nine", 0},
+    {u"(?<![0-9][ \\-\\.])\\b911\\b(?![ \\-\\.][0-9])", 0, u"nine one one", 0},
+};
+inline constexpr size_t kShorteningsSize = 78;
+
+inline constexpr StringPair kUnitsDict[] = {
+    {u"\"", u"inches"},
+    {u"'", u"feet"},
+    {u"km/s", u"kilometers per second"},
+    {u"AU", u"units"},
+    {u"BAR", u"bar"},
+    {u"CM", u"centimeters"},
+    {u"mm", u"millimeters"},
+    {u"FT", u"feet"},
+    {u"G", u"grams"},
+    {u"GAL", u"gallons"},
+    {u"GB", u"gigabytes"},
+    {u"GHZ", u"gigahertz"},
+    {u"HA", u"hectares"},
+    {u"HP", u"horsepower"},
+    {u"HZ", u"hertz"},
+    {u"KM", u"kilometers"},
+    {u"km3", u"cubic kilometers"},
+    {u"KA", u"kilo amperes"},
+    {u"KB", u"kilobytes"},
+    {u"KG", u"kilograms"},
+    {u"KHZ", u"kilohertz"},
+    {u"KM\u00B2", u"square kilometers"},
+    {u"KT", u"knots"},
+    {u"KV", u"kilo volts"},
+    {u"M", u"meters"},
+    {u"KM2", u"square kilometers"},
+    {u"Kw", u"kilowatts"},
+    {u"KWH", u"kilo watt hours"},
+    {u"LB", u"pounds"},
+    {u"LBS", u"pounds"},
+    {u"MA", u"mega amperes"},
+    {u"MB", u"megabytes"},
+    {u"KW", u"kilowatts"},
+    {u"MPH", u"miles per hour"},
+    {u"MS", u"milliseconds"},
+    {u"MV", u"milli volts"},
+    {u"kJ", u"kilojoules"},
+    {u"km/h", u"kilometers per hour"},
+    {u"V", u"volts"},
+    {u"M2", u"square meters"},
+    {u"M3", u"cubic meters"},
+    {u"MW", u"megawatts"},
+    {u"M\u00B2", u"square meters"},
+    {u"M\u00B3", u"cubic meters"},
+    {u"OZ", u"ounces"},
+    {u"MHZ", u"megahertz"},
+    {u"MI", u"miles"},
+    {u"MB/S", u"megabytes per second"},
+    {u"MG", u"milligrams"},
+    {u"ML", u"milliliters"},
+    {u"YD", u"yards"},
+    {u"au", u"units"},
+    {u"bar", u"bar"},
+    {u"cm", u"centimeters"},
+    {u"ft", u"feet"},
+    {u"g", u"grams"},
+    {u"gal", u"gallons"},
+    {u"gb", u"gigabytes"},
+    {u"ghz", u"gigahertz"},
+    {u"ha", u"hectares"},
+    {u"hp", u"horsepower"},
+    {u"hz", u"hertz"},
+    {u"kW", u"kilowatts"},
+    {u"kWh", u"kilo watt hours"},
+    {u"ka", u"kilo amperes"},
+    {u"kb", u"kilobytes"},
+    {u"kg", u"kilograms"},
+    {u"khz", u"kilohertz"},
+    {u"km", u"kilometers"},
+    {u"km2", u"square kilometers"},
+    {u"km\u00B2", u"square kilometers"},
+    {u"kt", u"knots"},
+    {u"kv", u"kilo volts"},
+    {u"kw", u"kilowatts"},
+    {u"lb", u"pounds"},
+    {u"lbs", u"pounds"},
+    {u"m", u"meters"},
+    {u"m2", u"square meters"},
+    {u"m3", u"cubic meters"},
+    {u"ma", u"mega amperes"},
+    {u"mb", u"megabytes"},
+    {u"mb/s", u"megabytes per second"},
+    {u"mg", u"milligrams"},
+    {u"mhz", u"megahertz"},
+    {u"mi", u"miles"},
+    {u"ml", u"milliliters"},
+    {u"mL", u"milliliters"},
+    {u"L", u"liters"},
+    {u"cl", u"centiliters"},
+    {u"%", u"percent"},
+    {u"mph", u"miles per hour"},
+    {u"ms", u"milliseconds"},
+    {u"mv", u"milli volts"},
+    {u"mw", u"megawatts"},
+    {u"m\u00B2", u"square meters"},
+    {u"m\u00B3", u"cubic meters"},
+    {u"oz", u"ounces"},
+    {u"v", u"volts"},
+    {u"yd", u"yards"},
+    {u"\u00B5g", u"micrograms"},
+    {u"\u039CG", u"micrograms"},
+    {u"sq mi", u"square miles"},
+    {u"kg/m3", u"kilograms per cubic meter"},
+    {u"mg/kg", u"milli grams per kilogram"},
+    {u"min", u"minutes"},
+    {u"hr", u"hours"},
+    {u"hrs", u"hours"},
+    {u"sec", u"seconds"},
+    {u"sq ft", u"square feet"},
+    {u"sq km", u"square kilometers"},
+    {u"Mbps", u"megabits per second"},
+    {u"mbps", u"megabits per second"},
+    {u"Gbps", u"gigabits per second"},
+    {u"gbps", u"gigabits per second"},
+    {u"kbps", u"kilobits per second"},
+    {u"in", u"inches"},
+    {u"\u00B0C", u"degrees Celsius"},
+    {u"\u00B0F", u"degrees Fahrenheit"},
+    {u"\u00B0K", u"Kelvin"},
+    {u"dB", u"decibels"},
+    {u"db", u"decibels"},
+    {u"tsp", u"teaspoons"},
+    {u"tbsp", u"tablespoons"},
+    {u"Tbsp", u"tablespoons"},
+    {u"fl oz", u"fluid ounces"},
+    {u"qt", u"quarts"},
+    {u"kcal", u"kilocalories"},
+    {u"mg/dL", u"milligrams per deciliter"},
+    {u"mg/dl", u"milligrams per deciliter"},
+    {u"mmol/L", u"millimoles per liter"},
+    {u"mmHg", u"millimeters of mercury"},
+    {u"bpm", u"beats per minute"},
+    {u"mcg", u"micrograms"},
+    {u"dL", u"deciliters"},
+    {u"IU", u"international units"},
+    {u"ns", u"nanoseconds"},
+    {u"\u00B5s", u"microseconds"},
+    {u"\u03BCs", u"microseconds"},
+    {u"mins", u"minutes"},
+    {u"secs", u"seconds"},
+    {u"mo", u"months"},
+    {u"mos", u"months"},
+    {u"yr", u"years"},
+    {u"yrs", u"years"},
+    {u"wk", u"weeks"},
+    {u"wks", u"weeks"},
+    {u"TB", u"terabytes"},
+    {u"mAh", u"milliamp hours"},
+};
+inline constexpr size_t kUnitsDictSize = 148;
+
+inline constexpr const char16_t* kUnitsPattern = u"([0-9\\.\\,]*[0-9]+)[ ]*(mmol/L|sq mi|kg/m3|mg/kg|sq ft|sq km|fl oz|mg/dL|mg/dl|km/s|km/h|MB/S|mb/s|Mbps|mbps|Gbps|gbps|kbps|tbsp|Tbsp|kcal|mmHg|mins|secs|BAR|GAL|GHZ|km3|KHZ|KM\u00B2|KM2|KWH|LBS|MPH|MHZ|bar|gal|ghz|kWh|khz|km2|km\u00B2|lbs|mhz|mph|min|hrs|sec|tsp|bpm|mcg|mos|yrs|wks|mAh|AU|CM|mm|FT|GB|HA|HP|HZ|KM|KA|KB|KG|KT|KV|Kw|LB|MA|MB|KW|MS|MV|kJ|M2|M3|MW|M\u00B2|M\u00B3|OZ|MI|MG|ML|YD|au|cm|ft|gb|ha|hp|hz|kW|ka|kb|kg|km|kt|kv|kw|lb|m2|m3|ma|mb|mg|mi|ml|mL|cl|ms|mv|mw|m\u00B2|m\u00B3|oz|yd|\u00B5g|\u039CG|hr|in|\u00B0C|\u00B0F|\u00B0K|dB|db|qt|dL|IU|ns|\u00B5s|\u03BCs|mo|yr|wk|TB|\"|'|G|M|V|g|m|L|%|v)(\\.(?!\\d)|\\b|,|$)";
+inline constexpr StringPair kSingularUnits[] = {
+    {u"kilograms", u"kilogram"},
+    {u"kg", u"kilogram"},
+    {u"pounds", u"pound"},
+    {u"lb", u"pound"},
+    {u"lbs", u"pound"},
+    {u"ounces", u"ounce"},
+    {u"oz", u"ounce"},
+    {u"meters", u"meter"},
+    {u"m", u"meter"},
+    {u"kilometers", u"kilometer"},
+    {u"km", u"kilometer"},
+    {u"miles", u"mile"},
+    {u"mi", u"mile"},
+    {u"liters", u"liter"},
+    {u"l", u"liter"},
+    {u"gallons", u"gallon"},
+    {u"gal", u"gallon"},
+    {u"milliliters", u"milliliter"},
+    {u"ml", u"milliliter"},
+    {u"grams", u"gram"},
+    {u"g", u"gram"},
+    {u"milligrams", u"milligram"},
+    {u"mg", u"milligram"},
+    {u"micrograms", u"microgram"},
+    {u"seconds", u"second"},
+    {u"sec", u"second"},
+    {u"minutes", u"minute"},
+    {u"min", u"minute"},
+    {u"hours", u"hour"},
+    {u"hr", u"hour"},
+    {u"hrs", u"hour"},
+    {u"feet", u"foot"},
+    {u"ft", u"foot"},
+    {u"inches", u"inch"},
+    {u"in", u"inch"},
+    {u"yards", u"yard"},
+    {u"yd", u"yard"},
+    {u"centimeters", u"centimeter"},
+    {u"cm", u"centimeter"},
+    {u"millimeters", u"millimeter"},
+    {u"mm", u"millimeter"},
+};
+inline constexpr size_t kSingularUnitsSize = 41;
+
+inline constexpr StringPair kUnitsIrregular[] = {
+    {u"feet", u"foot"},
+    {u"inches", u"inch"},
+};
+inline constexpr size_t kUnitsIrregularSize = 2;
+
+inline constexpr const char16_t* kUnitsNoPlural[] = {
+    u"Celsius",
+    u"Fahrenheit",
+    u"Kelvin",
+    u"celsius",
+    u"hertz",
+    u"of",
+    u"per",
+};
+inline constexpr size_t kUnitsNoPluralSize = 7;
+
+inline constexpr PatternSpec kFeetInchesSymRe = {u"(\\d+)'(\\d+)\\\"", 0};
+inline constexpr PatternSpec kFeetInchesWordRe = {u"(\\d+)\\s+ft\\s+(\\d+)\\s+in\\b", 0};
+inline constexpr PatternSpec kFractionUnitRe = {u"((?:one|two|three|four|five|six|seven|eight|nine|ten) (?:half|third|quarter|fifth|sixth|eighth|thirds|quarters|fifths|eighths))\\s+([a-zA-Z/]+)", 0};
+
+inline constexpr const char16_t* kCtxDigitWords[] = {
+    u"zero",
+    u"one",
+    u"two",
+    u"three",
+    u"four",
+    u"five",
+    u"six",
+    u"seven",
+    u"eight",
+    u"nine",
+};
+inline constexpr size_t kCtxDigitWordsSize = 10;
+
+inline constexpr const char16_t* kCtxTitles[] = {
+    u"capt",
+    u"col",
+    u"dame",
+    u"doctor",
+    u"dr",
+    u"father",
+    u"fr",
+    u"gen",
+    u"gov",
+    u"hon",
+    u"jr",
+    u"lady",
+    u"lord",
+    u"lt",
+    u"maj",
+    u"missus",
+    u"mister",
+    u"miz",
+    u"mr",
+    u"mrs",
+    u"ms",
+    u"mx",
+    u"pres",
+    u"prof",
+    u"professor",
+    u"rep",
+    u"rev",
+    u"reverend",
+    u"saint",
+    u"sen",
+    u"sgt",
+    u"sir",
+    u"sr",
+    u"st",
+};
+inline constexpr size_t kCtxTitlesSize = 34;
+
+inline constexpr const char16_t* kCtxDeterminers[] = {
+    u"a",
+    u"an",
+    u"her",
+    u"his",
+    u"its",
+    u"my",
+    u"our",
+    u"that",
+    u"the",
+    u"their",
+    u"this",
+    u"your",
+};
+inline constexpr size_t kCtxDeterminersSize = 12;
+
+inline constexpr const char16_t* kCtxStreetTypes = u"(?:Ave|Avenue|St|Street|Rd|Road|Dr|Drive|Blvd|Boulevard|Ln|Lane|Way|Pl|Place|Ct|Court|Pkwy|Parkway|Hwy|Highway|Ter|Terrace|Cir|Circle|Sq|Square|Trl|Trail|Plz|Plaza)\\b\\.?";
+inline constexpr StringPair kCtxWeekdays[] = {
+    {u"mon", u"Monday"},
+    {u"tue", u"Tuesday"},
+    {u"tues", u"Tuesday"},
+    {u"wed", u"Wednesday"},
+    {u"weds", u"Wednesday"},
+    {u"thu", u"Thursday"},
+    {u"thur", u"Thursday"},
+    {u"thurs", u"Thursday"},
+    {u"fri", u"Friday"},
+    {u"sat", u"Saturday"},
+    {u"sun", u"Sunday"},
+};
+inline constexpr size_t kCtxWeekdaysSize = 11;
+
+inline constexpr const char16_t* kCtxFullWeekdays[] = {
+    u"friday",
+    u"monday",
+    u"saturday",
+    u"sunday",
+    u"thursday",
+    u"tuesday",
+    u"wednesday",
+};
+inline constexpr size_t kCtxFullWeekdaysSize = 7;
+
+inline constexpr const char16_t* kCtxMonths[] = {
+    u"january",
+    u"february",
+    u"march",
+    u"april",
+    u"may",
+    u"june",
+    u"july",
+    u"august",
+    u"september",
+    u"october",
+    u"november",
+    u"december",
+    u"jan",
+    u"feb",
+    u"mar",
+    u"apr",
+    u"jun",
+    u"jul",
+    u"aug",
+    u"sep",
+    u"sept",
+    u"oct",
+    u"nov",
+    u"dec",
+};
+inline constexpr size_t kCtxMonthsSize = 24;
+
+inline constexpr const char16_t* kCtxMonthNames[] = {
+    u"January",
+    u"February",
+    u"March",
+    u"April",
+    u"May",
+    u"June",
+    u"July",
+    u"August",
+    u"September",
+    u"October",
+    u"November",
+    u"December",
+};
+inline constexpr size_t kCtxMonthNamesSize = 12;
+
+inline constexpr int kCtxDaysInMonth[] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+inline constexpr const char16_t* kCtxOrdinals[] = {
+    u"",
+    u"first",
+    u"second",
+    u"third",
+    u"fourth",
+    u"fifth",
+    u"sixth",
+    u"seventh",
+    u"eighth",
+    u"ninth",
+    u"tenth",
+    u"eleventh",
+    u"twelfth",
+    u"thirteenth",
+    u"fourteenth",
+    u"fifteenth",
+    u"sixteenth",
+    u"seventeenth",
+    u"eighteenth",
+    u"nineteenth",
+    u"twentieth",
+    u"twenty first",
+    u"twenty second",
+    u"twenty third",
+    u"twenty fourth",
+    u"twenty fifth",
+    u"twenty sixth",
+    u"twenty seventh",
+    u"twenty eighth",
+    u"twenty ninth",
+    u"thirtieth",
+    u"thirty first",
+};
+inline constexpr size_t kCtxOrdinalsSize = 32;
+
+inline constexpr const char16_t* kCtxDateCues[] = {
+    u"after",
+    u"before",
+    u"between",
+    u"by",
+    u"date",
+    u"dated",
+    u"due",
+    u"effective",
+    u"expires",
+    u"expiry",
+    u"fri",
+    u"friday",
+    u"from",
+    u"mon",
+    u"monday",
+    u"on",
+    u"sat",
+    u"saturday",
+    u"since",
+    u"starting",
+    u"starts",
+    u"sun",
+    u"sunday",
+    u"through",
+    u"thru",
+    u"thu",
+    u"thur",
+    u"thurs",
+    u"thursday",
+    u"til",
+    u"till",
+    u"tue",
+    u"tues",
+    u"tuesday",
+    u"until",
+    u"wed",
+    u"wednesday",
+    u"weds",
+};
+inline constexpr size_t kCtxDateCuesSize = 38;
+
+inline constexpr const char16_t* kCtxRatioCues[] = {
+    u"a",
+    u"an",
+    u"gave",
+    u"get",
+    u"gets",
+    u"give",
+    u"gives",
+    u"got",
+    u"grade",
+    u"graded",
+    u"mark",
+    u"marks",
+    u"odds",
+    u"rate",
+    u"rated",
+    u"rating",
+    u"ratio",
+    u"score",
+    u"scored",
+    u"scores",
+};
+inline constexpr size_t kCtxRatioCuesSize = 20;
+
+inline constexpr StringPair kCtxAlways[] = {
+    {u"appt", u"appointment"},
+    {u"appts", u"appointments"},
+    {u"approx", u"approximately"},
+    {u"incl", u"including"},
+    {u"excl", u"excluding"},
+    {u"dept", u"department"},
+    {u"depts", u"departments"},
+    {u"govt", u"government"},
+    {u"mgmt", u"management"},
+    {u"mgr", u"manager"},
+    {u"asst", u"assistant"},
+    {u"avg", u"average"},
+    {u"misc", u"miscellaneous"},
+    {u"qty", u"quantity"},
+    {u"pkg", u"package"},
+    {u"bldg", u"building"},
+    {u"hwy", u"highway"},
+    {u"pkwy", u"parkway"},
+};
+inline constexpr size_t kCtxAlwaysSize = 18;
+
+inline constexpr StringPair kCtxKeys[] = {
+    {u"ctrl", u"control"},
+    {u"control", u"control"},
+    {u"shift", u"shift"},
+    {u"alt", u"alt"},
+    {u"option", u"option"},
+    {u"opt", u"option"},
+    {u"cmd", u"command"},
+    {u"command", u"command"},
+    {u"win", u"windows"},
+    {u"windows", u"windows"},
+    {u"fn", u"function"},
+    {u"super", u"super"},
+    {u"meta", u"meta"},
+    {u"esc", u"escape"},
+    {u"del", u"delete"},
+    {u"ins", u"insert"},
+    {u"pgup", u"page up"},
+    {u"pgdn", u"page down"},
+    {u"\u2318", u"command"},
+    {u"\u2325", u"option"},
+    {u"\u21E7", u"shift"},
+    {u"\u2303", u"control"},
+};
+inline constexpr size_t kCtxKeysSize = 22;
+
+inline constexpr const char16_t* kCtxModifier = u"(?:ctrl|control|shift|alt|option|opt|cmd|command|win|fn|super|meta|\u2318|\u2325|\u21E7|\u2303)";
+inline constexpr PatternSpec kCtxComboRe = {u"(?<![\\w+])((?:(?:ctrl|control|shift|alt|option|opt|cmd|command|win|fn|super|meta|\u2318|\u2325|\u21E7|\u2303)\\s*\\+\\s*)+)([a-z0-9]+|[\u2318\u2325\u21E7\u2303])(?![\\w+])", py::kIgnoreCase};
+inline constexpr PatternSpec kCtxGlyphComboRe = {u"([\u2318\u2325\u21E7\u2303]+)([A-Za-z0-9])\\b", 0};
+inline constexpr PatternSpec kCtxIdRe = {u"\\b(?P<trig>ending in|ends in|ending with|last (?:four|4)(?: digits)?|(?:pass|access|verification|security|confirmation|promo|area|zip|postal) ?code|code|pin|otp|zip|ext\\.?|extension|order|account|acct\\.?|ticket|confirmation|reference|ref\\.?|invoice|policy|claim|case|tracking|member|membership|routing|serial|booking|reservation|transaction|customer|patient|employee|student|id)(?=[\\s:#])(?P<link>(?:\\s+(?:number|no\\.|num\\.|id|is|was|code)|\\s*[:#])*)\\s*(?P<num>\\d+(?:[- ]\\d{2,})*)(?![\\d.,]\\d|\\w)", py::kIgnoreCase};
+inline constexpr PatternSpec kCtxStrongRe = {u"(?:ending in|ends in|ending with|last (?:four|4)(?: digits)?|(?:pass|access|verification|security|confirmation|promo|area|zip|postal) ?code|code|pin|otp|zip|ext\\.?|extension)$", py::kIgnoreCase};
+
+inline constexpr PatternSpec kWfScoreCueRe = {u"\\b(?:score[ds]?|scoring|won|win|wins|winning|lost|lose|loses|losing|beat|beats|beaten|defeat(?:ed|s)?|draw|drew|drawn|tied?|led|leads?|leading|trail(?:ed|ing|s)?|victory|goals?|match|half-?time|sets?|season|series|record|went|votes?|voted|ruled|ruling)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfShortRangeRe = {u"(?<![\\w.,:/$\u00A3\u20AC#-])([0-9])[-\u2013]([0-9])(?=[ap]m\\b|[^\\w:/\u2013-]|$)(?![.,][0-9])", 0};
+inline constexpr PatternSpec kWfCountedRe = {u"\\s?(?:(?:working|business|more|extra)\\s)?(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|nights?|weeks?|months?|years?|times|people|players|percent|%|[ap]\\.?m\\b|mm|cm|km|kg|miles)(?!\\w)", py::kIgnoreCase};
+inline constexpr PatternSpec kWfNotRangeAfterRe = {u"\\s*=|\\s(?:punch|combo|finish|defen[cs]e|formation|zone|ratio|split|mix)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfNotRangeBeforeRe = {u"\\b(?:what is|what's|calculate|compute|solve|ratio(?: of)?)\\s*$", py::kIgnoreCase};
+inline constexpr PatternSpec kWfHoursBeforeRe = {u"\\b(?:open|opens|hours|from|between|work|works|working|shift|available|daily|weekdays|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)[\\s:,]*$", py::kIgnoreCase};
+inline constexpr PatternSpec kWfHoursAfterRe = {u"\\s*,?\\s*(?:job|shift|daily|weekdays|every day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfYearRangeRe = {u"(?<![\\w.,:/$\u00A3\u20AC#-])((?:1[5-9]|20)[0-9]{2})\\s?[-\u2013]\\s?((?:1[5-9]|20)[0-9]{2})(?![\\w/-]|[.,][0-9])", 0};
+inline constexpr PatternSpec kWfIdBeforeRe = {u"\\b(?:order|ticket|reference|ref|case|claim|invoice|code|number|no|id|pin|phone|call|tel|fax|text|payment|account|policy|booking|serial|model|room|ssn|extension|ext)[\\s.:#]*(?:(?:is|number|no|id)[\\s.:#]*)?$", py::kIgnoreCase};
+inline constexpr PatternSpec kWfMonthBeforeRe = {u"\\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s*$", py::kIgnoreCase};
+inline constexpr PatternSpec kWfDayRangeRe = {u"(?<![\\w.,:/$\u00A3\u20AC#\u2013-])(0?[1-9]|[12][0-9]|3[01])\\s?[-\u2013]\\s?(0?[1-9]|[12][0-9]|3[01])\\s(?=(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b)", 0};
+inline constexpr PatternSpec kWfBetweenRe = {u"\\b([Bb]etween\\s[0-9]{1,4}(?:[:.][0-9]{2})?(?:\\s?(?:am|pm|AM|PM|a\\.m\\.|p\\.m\\.|A\\.M\\.|P\\.M\\.))?)\\s?[-\u2013]\\s?(?=[0-9]{1,4}(?:[:.][0-9]{2})?(?![0-9]|[-\u2013/:.,][0-9])(?!\\S*\\s(?:\\S+\\s)?and\\b))", 0};
+inline constexpr PatternSpec kWfDottedTimeRe = {u"(?<![\\w.,:$\u00A3\u20AC-])(1[0-2]|0?[1-9])\\.([0-5][0-9])(?=\\s?(?:am|pm|AM|PM|a\\.m\\.|p\\.m\\.|A\\.M\\.|P\\.M\\.)(?!\\w))", 0};
+inline constexpr PatternSpec kWfNotClockRe = {u"\\b(?:timer|countdown|stopwatch|video|clip|track|song|episode|timestamp|mark)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfAfterMidnightRe = {u"(?<![\\w:.,\u2013\u2014-])(?<!to )(?<![-\u2013\u2014] )00:(0[1-9]|[1-5][0-9])(?![\\w:]|\\s?(?:am|pm|AM|PM|a\\.m\\.|p\\.m\\.|A\\.M\\.|P\\.M\\.)|\\s*(?:[-\u2013\u2014]|to\\b|left\\b|remaining\\b|seconds\\b))", 0};
+inline constexpr PatternSpec kWfDottedWindowRe = {u"(?<![\\w.,:$\u00A3\u20AC-])(1[0-2]|0?[1-9])\\.([0-5][05])(\\s(?:to|until|till|and)\\s|\\s?[-\u2013]\\s?)(1[0-2]|0?[1-9])\\.([0-5][05])(?=\\s*(?:$|[.!?;,)](?![0-9])|(?:on|today|tonight|tomorrow|daily|every|each|and)\\b))", 0};
+inline constexpr PatternSpec kWfWindowCueRe = {u"\\b(?:window|slot|open|opens|opening|closed|hours|shift|meeting|appointment|lesson|class|session|lunch|breakfast|dinner|delivery|visit|visiting|booked|doors)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfExpiryRe = {u"\\b((?:expir(?:es|y|ing|ation)|exp\\.?|valid\\s(?:thru|through|until|till|to))(?:\\s(?:date|on|in|is))*[\\s:]*)(0[1-9]|1[0-2])/([2-9][0-9])(?![\\w/]|[.,][0-9])", py::kIgnoreCase};
+inline constexpr PatternSpec kWfCardRe = {u"\\b(?:card|visa|mastercard|amex|debit|credit)\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfHoursMinutesRe = {u"(?<![\\w.,:$\u00A3\u20AC-])([0-9]|1[0-2])\\s?h\\s?(?:([0-5]?[0-9])\\s?(?:m|mins?)|([0-5][0-9]))(?![\\w:]|[.,][0-9])", 0};
+inline constexpr PatternSpec kWfHoursOnlyRe = {u"(?<![\\w.,:$\u00A3\u20AC-])([0-9]{1,2})h(?![\\w-])(\\s(?:shift|delivery|service|clock|format|day|period|window|support|race|flight|drive|battery)\\b)?", 0};
+inline constexpr PatternSpec kWfDurationRe = {u"\\b((?:(?:race|finish(?:ing)?|winning|record|total|running|elapsed|best|marathon|lap|playing)\\stime|duration|runtime|took|takes|taking|lasted|lasts|record|finished in|clocked)\\b(?:(?!\\b(?:at|on|from|by|until|before|after)\\b)[^0-9.,;:!?]){0,20})([0-9]{1,2}):([0-5][0-9]):([0-5][0-9])(?![\\w:])", py::kIgnoreCase};
+inline constexpr PatternSpec kWfClockRe = {u"(?<![\\w:.,/$\u00A3\u20AC-])([01]?[0-9]|2[0-3]):([0-5][0-9])(?![\\w:]|\\s?(?:am|pm|AM|PM|a\\.m\\.|p\\.m\\.|A\\.M\\.|P\\.M\\.)(?!\\w))", 0};
+inline constexpr PatternSpec kWfClockDashRe = {u"(?<![\\w:.,/$\u00A3\u20AC-])((?:[01]?[0-9]|2[0-3]):[0-5][0-9])\\s?[-\u2013\u2014]\\s?(?=(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?![\\w:]))", 0};
+inline constexpr PatternSpec kWfLengthAfterRe = {u"\\s(?:long|minutes?|mins?|left|remaining)\\b", 0};
+inline constexpr PatternSpec kWfLabelHashRe = {u"\\b(ticket|order|table|room|item|case|locker|gate|track|issue|question|bug|invoice|model|caller|request|seat|platform|apartment|flat|unit|bus|bay|dock|lane|booth|claim|booking|reference|account|lot|batch|chapter|episode|section|step|page|task|job)\\s#(?=[0-9A-Z])", py::kIgnoreCase};
+inline constexpr PatternSpec kWfVRe = {u"(?<![\\w.-])[vV](?=[0-9]+(?:\\.[0-9]+)+(?![\\w.]*[A-Za-z]))", 0};
+inline constexpr PatternSpec kWfVersionRe = {u"\\b((?:versions?|firmware|kernel|python|ios|ipados|macos|watchos|android|ubuntu|(?:release|build|driver)(?=\\s+v?[0-9]+\\.[0-9]+\\.))(?:\\s+(?:version|is|number))*\\s+v?)([0-9]{1,4}(?:\\.[0-9]{1,4})+)(-[0-9]+)?(?![\\w%]|\\.[0-9])", py::kIgnoreCase};
+inline constexpr PatternSpec kWfBigRe = {u"([$\u00A3\u20AC\u00A5\u20B9][0-9][0-9.,]*)\\s?(bn|Bn|BN|tn|mn|Mn)(?!\\w)", 0};
+inline constexpr PatternSpec kWfBareBnRe = {u"(?<=[0-9])\\s?bn(?!\\w)", 0};
+inline constexpr PatternSpec kWfDollarRe = {u"(?<![\\w$])(US|AU|CA|HK|NZ|A|C|S)\\$\\s?([0-9][0-9,]*)(?:\\.([0-9]+))?(?![0-9])(?:[\\s-]?(thousand|million|billion|trillion|bn|tn|mn|k|K|m|M|b|B)(?!\\w))?", 0};
+inline constexpr PatternSpec kWfCentRe = {u"(?<![\\w.,$\u00A3\u20AC])([0-9]+(?:\\.[0-9]+)?)\\s?\u00A2(\\s(?:store|shop|stamp|coin|piece)\\b)?", 0};
+inline constexpr PatternSpec kWfOneDecimalRe = {u"([$\u00A3\u20AC][0-9][0-9,]*\\.[0-9])(?![0-9]|\\.[0-9]|[\\s-]*(?:k|mil|m|bil|b|thousand|million|billion|trillion)\\b)", py::kIgnoreCase};
+inline constexpr PatternSpec kWfSharedBigRe = {u"([$\u00A3\u20AC])([0-9]{1,3}(?:\\.[0-9]+)?)(\\s(?:to|and|or)\\s|\\s?[-\u2013]\\s?)(?:\\1)?([0-9]{1,3}(?:\\.[0-9]+)?)(?=\\s(?:million|billion|trillion)\\b)", 0};
+inline constexpr PatternSpec kWfScaleRe = {u"(?<![\\w.,:])([0-9]{1,3}):([0-9]{1,3}(?:,[0-9]{3})+)(?![\\w:])", 0};
+inline constexpr PatternSpec kWfMetersRe = {u"(?<![\\w.,$\u00A3\u20AC\u00A5\u20B9])([0-9]{1,3}(?:,[0-9]{3})+)\\s?m(?![\\w/\u00B2\u00B3]|\\.\\w|\\s?[/\u00B2\u00B3])(\\s(?:race|run|final|sprint|event|relay|swim|mark|peak)\\b)?", 0};
+inline constexpr PatternSpec kWfVolumeRe = {u"\\b([Vv])ol\\.(?=\\s?[0-9IVX])", 0};
+inline constexpr PatternSpec kWfEstablishedRe = {u"\\b([Ee])st\\.?(?=\\s(?:in\\s)?(?:1[5-9]|20)[0-9]{2}(?![0-9]))", 0};
+inline constexpr PatternSpec kWfEstimatedRe = {u"\\b([Ee])st\\.(?=\\s[a-z])", 0};
+inline constexpr PatternSpec kWfPoRe = {u"\\bPO\\s?(#?)\\s?([0-9]{3,}(?:[ -][0-9]{2,})*)(?![\\w-]|[.,][0-9])", 0};
+inline constexpr PatternSpec kWfCodeCueRe = {u"\\b(?:code|coupon|voucher|promo|discount)s?\\b", py::kIgnoreCase};
+inline constexpr PatternSpec kWfWordCodeRe = {u"(?<![\\w-])([A-Z]{4,})-([0-9]{1,4})(?![\\w-])", 0};
+inline constexpr PatternSpec kWfNotWordRe = {u"^[^AEIOUY]+$|^[AEIOUY]+$|[^AEIOUY]{4}|^COVID$", 0};
+inline constexpr PatternSpec kWfFileRe = {u"(?<=[A-Za-z0-9_)])\\.(png|jpe?g|gif|svg|pdf|docx?|xlsx?|pptx?|csv|txt|zip|exe|dmg|apk|json|xml|ya?ml|html?|css|js|py|sh|log|conf|cfg|ini|mp[34]|wav|mov|ai|ly|app|dev)(?![\\w@-]|\\.\\w)", 0};
+inline constexpr StringPair kWfDollars[] = {
+    {u"US", u"U S"},
+    {u"A", u"Australian"},
+    {u"AU", u"Australian"},
+    {u"C", u"Canadian"},
+    {u"CA", u"Canadian"},
+    {u"HK", u"Hong Kong"},
+    {u"NZ", u"New Zealand"},
+    {u"S", u"Singapore"},
+};
+inline constexpr size_t kWfDollarsSize = 8;
+
+inline constexpr StringPair kWfShortUnit[] = {
+    {u"k", u"thousand"},
+    {u"m", u"million"},
+    {u"b", u"billion"},
+    {u"bn", u"billion"},
+    {u"tn", u"trillion"},
+    {u"mn", u"million"},
+};
+inline constexpr size_t kWfShortUnitSize = 6;
+
+inline constexpr StringPair kWfExtWords[] = {
+    {u"zip", u"zip"},
+    {u"log", u"log"},
+    {u"conf", u"conf"},
+    {u"doc", u"doc"},
+    {u"json", u"jason"},
+    {u"gif", u"gif"},
+    {u"app", u"app"},
+    {u"dev", u"dev"},
+};
+inline constexpr size_t kWfExtWordsSize = 8;
+
+inline constexpr const char16_t* kWfTeens[] = {
+    u"ten",
+    u"eleven",
+    u"twelve",
+    u"thirteen",
+    u"fourteen",
+    u"fifteen",
+    u"sixteen",
+    u"seventeen",
+    u"eighteen",
+    u"nineteen",
+};
+inline constexpr size_t kWfTeensSize = 10;
+
+inline constexpr const char16_t* kWfTens[] = {
+    u"",
+    u"",
+    u"twenty",
+    u"thirty",
+    u"forty",
+    u"fifty",
+    u"sixty",
+    u"seventy",
+    u"eighty",
+    u"ninety",
+};
+inline constexpr size_t kWfTensSize = 10;
+
+inline constexpr PatternSpec kCodeRe = {u"(?<![\\w-])(?<!\\d[.,])(?=[A-Z0-9-]*[A-Z])(?=[A-Z0-9-]*\\d)[A-Z0-9]+(?:-[A-Z0-9]+)*(?![\\w-])(?![.,]\\d)", 0};
+inline constexpr PatternSpec kNumSuffixRe = {u"\\d+(?:[A-Z]{1,3})?", 0};
+inline constexpr PatternSpec kDimensionRe = {u"\\d+X\\d+", 0};
+inline constexpr PatternSpec kCodeYearRe = {u"(?:19|20)\\d\\d", 0};
+inline constexpr PatternSpec kFyRe = {u"\\bFY(\\d{4})\\b", 0};
+inline constexpr PatternSpec kZipRe = {u"\\bZIP\\s+(\\d{4,9})\\b", 0};
+inline constexpr PatternSpec kRatioRe = {u"(?<!\\d)([0-9]+):([0-9]+)(?!\\d)", 0};
+inline constexpr PatternSpec kAbbrevYearRe = {u"(?<![a-zA-Z0-9])'(\\d{2})(?!\\d|s\\b)", 0};
+inline constexpr PatternSpec kDecimalSecondsRe = {u"\\b(\\d+\\.\\d+)\\s?s\\b", 0};
+inline constexpr PatternSpec kIpv4Re = {u"\\b(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\b", 0};
+inline constexpr PatternSpec kMathOpRe = {u"\\s*([\\+\\-\\/=])\\s*(?=\\d)", 0};
+inline constexpr PatternSpec kRomanRe = {u"(?<!\\S)([MDCLXVI]{2,})(?=[\\s.,!?;:()\\[\\]]|$)", 0};
+inline constexpr PatternSpec kTimeRangeRe = {u"(?<![\\d:.])(\\d{1,2})(?::(\\d{2}))?(?:\\s*(A\\.M\\.|P\\.M\\.|am|pm|a\\.m\\.|p\\.m\\.|AM|PM))?\\s*(?:[-\u2013\u2014]|\\bto\\b)\\s*(\\d{1,2})(?::(\\d{2}))?(?:\\s*(A\\.M\\.|P\\.M\\.|am|pm|a\\.m\\.|p\\.m\\.|AM|PM))?(?![\\d:])", 0};
+inline constexpr PatternSpec kMonthDayRangeRe = {u"\\b(?P<month>(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec))\\.? (?P<d1>\\d{1,2})(?:st|nd|rd|th)?\\s*[-\u2013\u2014]\\s*(?P<d2>\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*(?:am|pm|AM|PM)\\b|:|[-/.]\\d)", 0};
+inline constexpr PatternSpec kMonthToMonthRe = {u"\\b((?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\\.? \\d{1,2}(?:st|nd|rd|th)?)\\s*[-\u2013\u2014]\\s*((?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\\.? \\d{1,2})\\b", 0};

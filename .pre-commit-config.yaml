@@ -1,3 +1,5 @@
+exclude: ^runtime/  # exported from another repo, with third-party code
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.5.0  # Use the latest tag from the repo

@@ -1,13 +1,13 @@
 # run info
 restore_from: "neuphonic/neutts-air"
-save_root: "/data"
+save_root: "./checkpoints"
 run_name: "neutts-finetune"
 language: "en-us"
 
 # dataset info
 dataset_name: "neuphonic/emilia-yodas-english-neucodec"
-dataset_split: "train[:2000]"
-dataset_from_disk: false
+dataset_split: "train"
+dataset_from_disk: false # true loads a folder that phonemize_dataset.py saved
 
 # model info
 codebook_size: 65536 # xcodec
@@ -17,8 +17,11 @@ lr_scheduler_type: "cosine"
 warmup_ratio: 0.00
 
 # train info
+num_samples: 2000 # rows of the dataset to train on
 per_device_train_batch_size: 2
 max_steps: 10000
 logging_steps: 100
 save_steps: 20000
 seed: 1337
+torch_compile: false # true compiles the model first, which adds time to short runs
+dataloader_num_workers: 0

@@ -1,0 +1,382 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B40000000000000000000001 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000002 /* main.mm */; };
+		B40000000000000000000020 /* TTSBenchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40000000000000000000021 /* TTSBenchUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B40000000000000000000029 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B40000000000000000000010 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B40000000000000000000008;
+			remoteInfo = TTSBench;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B40000000000000000000002 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		B40000000000000000000003 /* TTSBench.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TTSBench.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B40000000000000000000021 /* TTSBenchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSBenchUITests.swift; sourceTree = "<group>"; };
+		B40000000000000000000022 /* TTSBenchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TTSBenchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B40000000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B40000000000000000000026 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		B40000000000000000000005 = {
+			isa = PBXGroup;
+			children = (
+				B40000000000000000000006 /* TTSBench */,
+				B40000000000000000000023 /* TTSBenchUITests */,
+				B4000000000000000000000E /* mini-TTS */,
+				B40000000000000000000007 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B40000000000000000000006 /* TTSBench */ = {
+			isa = PBXGroup;
+			children = (
+				B40000000000000000000002 /* main.mm */,
+			);
+			path = TTSBench;
+			sourceTree = "<group>";
+		};
+		B40000000000000000000023 /* TTSBenchUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B40000000000000000000021 /* TTSBenchUITests.swift */,
+			);
+			path = TTSBenchUITests;
+			sourceTree = "<group>";
+		};
+		B4000000000000000000000E /* mini-TTS */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = "mini-TTS";
+			sourceTree = "<group>";
+		};
+		B40000000000000000000007 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B40000000000000000000003 /* TTSBench.app */,
+				B40000000000000000000022 /* TTSBenchUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B40000000000000000000008 /* TTSBench */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B40000000000000000000011 /* Build configuration list for PBXNativeTarget "TTSBench" */;
+			buildPhases = (
+				B40000000000000000000009 /* Sources */,
+				B40000000000000000000004 /* Frameworks */,
+				B4000000000000000000000A /* Embed NeuTTS */,
+				B4000000000000000000002C /* Bundle the benchmark data */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TTSBench;
+			productName = TTSBench;
+			productReference = B40000000000000000000003 /* TTSBench.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B40000000000000000000024 /* TTSBenchUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4000000000000000000002A /* Build configuration list for PBXNativeTarget "TTSBenchUITests" */;
+			buildPhases = (
+				B40000000000000000000025 /* Sources */,
+				B40000000000000000000026 /* Frameworks */,
+				B40000000000000000000027 /* Bundle the case list */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B40000000000000000000028 /* PBXTargetDependency */,
+			);
+			name = TTSBenchUITests;
+			productName = TTSBenchUITests;
+			productReference = B40000000000000000000022 /* TTSBenchUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B40000000000000000000010 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					B40000000000000000000024 = {
+						TestTargetID = B40000000000000000000008;
+					};
+				};
+			};
+			buildConfigurationList = B40000000000000000000012 /* Build configuration list for PBXProject "TTSBench" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = B40000000000000000000005;
+			productRefGroup = B40000000000000000000007 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B40000000000000000000008 /* TTSBench */,
+				B40000000000000000000024 /* TTSBenchUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B4000000000000000000000A /* Embed NeuTTS */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Embed NeuTTS";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ndst=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nmkdir -p \"$dst\"\nrm -rf \"$dst/NeuTTS.framework\"\ncp -R \"${NEUTTS_FW_DIR}/NeuTTS.framework\" \"$dst/\"\nrm -rf \"$dst/NeuTTS.framework/Headers\" \"$dst/NeuTTS.framework/Modules\" \"$dst/NeuTTS.framework/_CodeSignature\"\nif [ -n \"${EXPANDED_CODE_SIGN_IDENTITY}\" ]; then\n  codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY}\" --timestamp=none \"$dst/NeuTTS.framework\"\nfi\n";
+		};
+		B4000000000000000000002C /* Bundle the benchmark data */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle the benchmark data";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# TTSBENCH_DATA_DIR (../build.sh): every engine's models, voices and the sentences, copied into\n# the app as ttsbench-data/, for device clouds that can't copy files onto the phone.\nset -e\ndst=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ttsbench-data\"\nrm -rf \"$dst\"\n[ -n \"${TTSBENCH_DATA_DIR}\" ] || exit 0\nmkdir -p \"$dst\"\ncp -R \"${TTSBENCH_DATA_DIR}/.\" \"$dst/\"\n";
+		};
+		B40000000000000000000027 /* Bundle the case list */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle the case list";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# TTSBENCH_CASES (../build.sh): the cases this runner runs.\nset -e\ndst=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ttsbench-cases.json\"\nrm -f \"$dst\"\n[ -n \"${TTSBENCH_CASES}\" ] || exit 0\ncp \"${TTSBENCH_CASES}\" \"$dst\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B40000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B40000000000000000000001 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B40000000000000000000025 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B40000000000000000000020 /* TTSBenchUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B40000000000000000000028 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B40000000000000000000008 /* TTSBench */;
+			targetProxy = B40000000000000000000029 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		B40000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				GCC_C_LANGUAGE_STANDARD = c11;
+				GCC_OPTIMIZATION_LEVEL = 2;
+				GCC_WARN_PEDANTIC = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;  /* PhononCore 0.9.0 is built for iOS 18 */
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TTSBENCH_APP_ID = ai.neuphonic.tts.bench;
+				TTSBENCH_DEPS = "$(SRCROOT)/../../../../build/device-bench/deps";
+				WARNING_CFLAGS = (
+					"-Wall",
+				);
+			};
+			name = Release;
+		};
+		B40000000000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(NEUTTS_FW_DIR)",
+					"$(TTSBENCH_DEPS)/sherpa",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(TTSBENCH_DEPS)/phonon/Headers",
+					"$(TTSBENCH_DEPS)/sherpa/include",
+				);
+				INFOPLIST_KEY_CFBundleDisplayName = TTSBench;
+				/* The UIScene life cycle (SceneDelegate in main): an app built with the iOS 27 SDK that lacks it doesn't
+				   launch on iOS 27 ("UIScene life cycle is required for apps built with this SDK"). */
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				LIBRARY_SEARCH_PATHS = (
+					"$(TTSBENCH_DEPS)/phonon",
+					"$(TTSBENCH_DEPS)/sherpa",
+				);
+				MARKETING_VERSION = 1.0;
+				NEUTTS_FW_DIR = "$(TTSBENCH_DEPS)/neutts";
+				OTHER_LDFLAGS = (
+					"-framework",
+					NeuTTS,
+					"-lptts_ffi",
+					"-lsherpa-onnx",
+					"-framework",
+					onnxruntime,
+					"-framework",
+					CoreML,
+					"-framework",
+					Accelerate,
+					"-framework",
+					Metal,
+					"-framework",
+					UIKit,
+					"-framework",
+					Foundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreVideo,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TTSBENCH_APP_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				USE_HEADERMAP = NO;
+			};
+			name = Release;
+		};
+		B4000000000000000000002B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TTSBENCH_APP_ID).uitests";
+				SWIFT_VERSION = 5.0;
+				/* The classic Mach-O and Objective-C layout (pointer method lists, no chained fixups), as device clouds'
+				   sample suites have it: a device cloud found no tests in this bundle built for iOS 18 (relative method lists).
+				   The two linker flags below keep that layout; 15.0 is the lowest target Xcode 27 builds (13.0, which gave
+				   the layout on its own with Xcode 26, is an error there). */
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				/* Unoptimised, a file at a time: a device cloud may find tests by their exported symbols, and
+				   whole-module optimisation folds the test methods away (no "test...yyKF" symbol left). */
+				SWIFT_COMPILATION_MODE = singlefile;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				OTHER_LDFLAGS = (
+					"-Wl,-no_objc_relative_method_lists",
+					"-Wl,-no_fixup_chains",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = TTSBench;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		B40000000000000000000011 /* Build configuration list for PBXNativeTarget "TTSBench" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B40000000000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B40000000000000000000012 /* Build configuration list for PBXProject "TTSBench" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B40000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B4000000000000000000002A /* Build configuration list for PBXNativeTarget "TTSBenchUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B4000000000000000000002B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B40000000000000000000010 /* Project object */;
+}

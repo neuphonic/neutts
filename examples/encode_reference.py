@@ -1,4 +1,4 @@
-# This file contains an example of how to use the NeuTTSAir class to generate codes
+# This file contains an example of how to use the NeuTTS class to generate codes
 
 import torch
 from librosa import load
@@ -30,7 +30,7 @@ if __name__ == "__main__":
     # get arguments from command line
     import argparse
 
-    parser = argparse.ArgumentParser(description="NeuTTSAir Reference Encoding Example")
+    parser = argparse.ArgumentParser(description="NeuTTS Reference Encoding Example")
     parser.add_argument(
         "--ref_audio", type=str, default="./samples/jo.wav", help="Path to reference audio"
     )

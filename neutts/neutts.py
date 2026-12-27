@@ -1,5 +1,9 @@
+import math
 import os
 import random
+import subprocess
+import sys
+import unicodedata
 from typing import Generator
 from pathlib import Path
 import librosa
@@ -9,8 +13,8 @@ import re
 import warnings
 from neucodec import NeuCodec, DistillNeuCodec
 from transformers import AutoTokenizer, AutoModelForCausalLM
+from . import _hub
 from .phonemizers import BasePhonemizer, CUSTOM_PHONEMIZERS
-
 
 BACKBONE_LANGUAGE_MAP = {
     # en models
@@ -34,10 +38,95 @@ BACKBONE_LANGUAGE_MAP = {
     "neuphonic/neutts-nano-spanish-q8-gguf": "es",
 }
 
+_PERTH_MIN = 769  # samples: Perth fails on shorter audio
+_MIN_SECONDS_PER_CHARACTER = 0.01  # speech takes several times longer
 
-def _linear_overlap_add(
-    frames: list[np.ndarray], stride: int, power: float = 1.0
-) -> np.ndarray:
+_CGROUP = Path("/sys/fs/cgroup")
+
+_QUOTE_MAP = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
+
+
+def _normalize_text(text: str) -> str:
+    return unicodedata.normalize("NFKC", text.translate(_QUOTE_MAP))
+
+
+def _torch_device(device, param):
+    try:
+        torch.empty(0, device=device)
+    except (RuntimeError, AssertionError) as e:
+        raise ValueError(
+            f"{param} '{device}' is not a valid and available torch device "
+            f"(e.g. cpu, mps, cuda): {e}"
+        ) from e
+    return torch.device(device)
+
+
+def _cpu_quota() -> int | None:
+    """The CPUs a container's limit (docker --cpus, a Kubernetes limit) allows, if it has one."""
+    for names in (["cpu.max"], ["cpu/cpu.cfs_quota_us", "cpu/cpu.cfs_period_us"]):  # cgroup v2, v1
+        try:
+            quota, period = " ".join((_CGROUP / name).read_text() for name in names).split()
+            return math.ceil(int(quota) / int(period)) if int(quota) > 0 else None
+        except (OSError, ValueError):  # no such file, or "max": no limit
+            continue
+    return None
+
+
+def _usable_cpus() -> int:
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 2
+
+
+def _n_threads() -> tuple[int, int]:
+    """llama.cpp's threads for generation and for reading the prompt."""
+    cpus = _usable_cpus()
+    limit = _cpu_quota() or cpus
+    return min(_n_perf_cores(cpus), limit), min(cpus, limit)
+
+
+def _n_perf_cores(cpus: int) -> int:
+    # On Apple silicon, keep generation threads off the efficiency cores.
+    if sys.platform == "darwin":
+        try:
+            return int(
+                subprocess.check_output(["sysctl", "-n", "hw.perflevel0.physicalcpu"], text=True)
+            )
+        except (subprocess.CalledProcessError, ValueError, FileNotFoundError):
+            pass
+    return max(cpus // 2, 1)
+
+
+def _load_watermarker():
+    try:
+        try:
+            import pkg_resources  # noqa: F401
+        except ModuleNotFoundError:
+            # resemble-perth 1.0.1 needs pkg_resources, removed from recent setuptools
+            import importlib.machinery
+            import importlib.resources
+            import types
+
+            shim = types.ModuleType("pkg_resources")
+            shim.__spec__ = importlib.machinery.ModuleSpec("pkg_resources", None)
+            shim.resource_filename = lambda package, resource: str(
+                importlib.resources.files(package) / resource
+            )
+            sys.modules["pkg_resources"] = shim
+
+        import perth
+
+        return perth.PerthImplicitWatermarker()
+    except (ImportError, AttributeError, TypeError) as e:
+        warnings.warn(
+            f"Perth watermarking unavailable: {e}. "
+            "Audio will not be watermarked. "
+            "Install with: pip install resemble-perth"
+        )
+        return None
+
+
+def _linear_overlap_add(frames: list[np.ndarray], stride: int, power: float = 1.0) -> np.ndarray:
     # original impl --> https://github.com/facebookresearch/encodec/blob/main/encodec/utils.py
     assert len(frames)
     dtype = frames[0].dtype
@@ -76,7 +165,17 @@ class NeuTTS:
         codec_repo="neuphonic/neucodec",
         codec_device="cpu",
         language=None,
+        seed=None,
+        backbone_revision=None,
+        codec_revision=None,
     ):
+        """
+        backbone_revision and codec_revision name the branch, tag or commit of the Hugging Face
+        repo to download, such as "main" for the newest files. None: the one this version of the
+        package was released with.
+        """
+        if "neutts-mini" in backbone_repo.lower():
+            raise ValueError(f"'{backbone_repo}' runs on its own runtime: use NeuTTSMini instead.")
 
         # Consts
         self.sample_rate = 24_000
@@ -95,26 +194,34 @@ class NeuTTS:
         # HF tokenizer
         self.tokenizer = None
 
-        # Load phonemizer + models
-        print("Loading phonemizer...")
-        self._load_phonemizer(language, backbone_repo)
+        self._seed = seed
 
-        self._load_backbone(backbone_repo, backbone_device)
+        self._load_backbone(backbone_repo, backbone_device, backbone_revision)
 
-        self._load_codec(codec_repo, codec_device)
+        if self.input_format == "phonemes":
+            print("Loading phonemizer...")
+            self._load_phonemizer(language, backbone_repo)
+
+        self._load_codec(codec_repo, codec_device, codec_revision)
 
         # Load watermarker (optional)
-        try:
-            import perth
+        self.watermarker = _load_watermarker()
 
-            self.watermarker = perth.PerthImplicitWatermarker()
-        except (ImportError, AttributeError, TypeError) as e:
-            warnings.warn(
-                f"Perth watermarking unavailable: {e}. "
-                "Audio will not be watermarked. "
-                "Install with: pip install perth>=0.2.0"
-            )
-            self.watermarker = None
+    @staticmethod
+    def _read_gguf_array_meta(model_path):
+        # llama-cpp's metadata dict drops array fields; recover them with the gguf package
+        try:
+            from gguf import GGUFReader, GGUFValueType
+        except ImportError:
+            return {}
+        result = {}
+        for name, field in GGUFReader(model_path, "r").fields.items():
+            if field.types and field.types[0] == GGUFValueType.ARRAY:
+                try:
+                    result[name] = field.contents()
+                except Exception:
+                    pass
+        return result
 
     def _load_phonemizer(self, language, backbone_repo):
         if not language:
@@ -127,14 +234,14 @@ class NeuTTS:
                 )
 
         if language in CUSTOM_PHONEMIZERS:
-            self.phonemizer = CUSTOM_PHONEMIZERS[language]
+            self.phonemizer = CUSTOM_PHONEMIZERS[language]()
         else:
             self.phonemizer = BasePhonemizer(language_code=language)
 
-    def _load_backbone(self, backbone_repo, backbone_device):
+    def _load_backbone(self, backbone_repo, backbone_device, revision=None):
         print(f"Loading backbone from: {backbone_repo} on {backbone_device} ...")
 
-        if backbone_repo.endswith("gguf"):
+        if backbone_repo.lower().endswith("gguf"):
 
             try:
                 from llama_cpp import Llama
@@ -145,116 +252,140 @@ class NeuTTS:
                     "    pip install llama-cpp-python"
                 ) from e
 
-            seed = random.randint(0, 2**32)
-            print(f"Using seed {seed}")
-
-            if os.path.isfile(backbone_repo):
-                self.backbone = Llama(
-                    model_path=backbone_repo,
-                    verbose=False,
-                    n_gpu_layers=-1 if backbone_device == "gpu" else 0,
-                    n_ctx=self.max_context,
-                    mlock=True,
-                    flash_attn=True if backbone_device == "gpu" else False,
-                    seed=seed,
-                )
-            else:
-                self.backbone = Llama.from_pretrained(
-                    repo_id=backbone_repo,
-                    filename="*.gguf",
-                    verbose=False,
-                    n_gpu_layers=-1 if backbone_device == "gpu" else 0,
-                    n_ctx=self.max_context,
-                    mlock=True,
-                    flash_attn=True if backbone_device == "gpu" else False,
-                    seed=seed,
-                )
+            use_gpu = backbone_device.lower() != "cpu"
+            n_threads, n_threads_batch = _n_threads()
+            gguf_kwargs = dict(
+                verbose=False,
+                n_gpu_layers=-1 if use_gpu else 0,
+                n_ctx=self.max_context,
+                n_batch=512,
+                n_ubatch=512,
+                n_threads=n_threads,
+                n_threads_batch=n_threads_batch,
+                use_mlock=True,
+                flash_attn=use_gpu,
+                seed=self._seed,
+            )
+            model_path = backbone_repo
+            if not os.path.isfile(model_path):
+                model_path = _hub.download_gguf(backbone_repo, revision)
+            self.backbone = Llama(model_path=model_path, **gguf_kwargs)
 
             self._is_quantized_model = True
+            self.input_format = self.backbone.metadata.get("neuphonic.input_format")
+            if self.input_format is None:
+                template = self.backbone.metadata.get("tokenizer.chat_template", "")
+                is_bpe = (
+                    "<|TEXT_PROMPT_START|>" in template
+                    and "Convert the text to speech" not in template
+                )
+                self.input_format = "BPE" if is_bpe else "phonemes"
+            gguf_arrays = self._read_gguf_array_meta(self.backbone.model_path)
+            self._supported_emotions = gguf_arrays.get("neuphonic.supported_emotions")
 
         else:
-            self.tokenizer = AutoTokenizer.from_pretrained(backbone_repo)
-            self.backbone = AutoModelForCausalLM.from_pretrained(backbone_repo).to(
-                torch.device(backbone_device)
-            )
+            device = _torch_device(backbone_device, "backbone_device")
+            revision = _hub.pinned(backbone_repo, revision)
+            self.tokenizer = AutoTokenizer.from_pretrained(backbone_repo, revision=revision)
+            self.backbone = AutoModelForCausalLM.from_pretrained(
+                backbone_repo, revision=revision, dtype=torch.bfloat16
+            ).to(device)
+            neuphonic_cfg = getattr(self.backbone.config, "neuphonic", None) or {}
+            self.input_format = neuphonic_cfg.get("input_format", "phonemes")
+            self._supported_emotions = neuphonic_cfg.get("supported_emotions")
 
-    def _load_codec(self, codec_repo, codec_device):
+    def _load_codec(self, codec_repo, codec_device, revision=None):
 
         print(f"Loading codec from: {codec_repo} on {codec_device} ...")
+        revision = _hub.pinned(codec_repo, revision)
 
-        if codec_repo.endswith(".onnx") and os.path.isfile(codec_repo):
+        if "onnx" in codec_repo:
+            if codec_device != "cpu":
+                raise ValueError("Onnx decoders only currently run on CPU.")
+
             try:
                 from neucodec import NeuCodecOnnxDecoder
             except ImportError as e:
                 raise ImportError(
-                    "Failed to import NeuCodecOnnxDecoder. "
-                    "Make sure `neucodec` and `onnxruntime` are installed."
+                    "Failed to import onnx decoder support."
+                    " Ensure you have onnxruntime installed as well as neucodec >= 0.0.4."
                 ) from e
 
-            self.codec = NeuCodecOnnxDecoder(codec_repo)
+            if codec_repo.endswith(".onnx") and os.path.isfile(codec_repo):
+                self.codec = NeuCodecOnnxDecoder(codec_repo)
+            elif codec_repo in (
+                "neuphonic/neucodec-onnx-decoder",
+                "neuphonic/neucodec-onnx-decoder-int8",
+            ):
+                self.codec = NeuCodecOnnxDecoder.from_pretrained(codec_repo, revision=revision)
+            else:
+                raise ValueError(
+                    "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
+                    " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder."
+                )
             self._is_onnx_codec = True
+            return
 
         match codec_repo:
             case "neuphonic/neucodec":
-                self.codec = NeuCodec.from_pretrained(codec_repo)
-                self.codec.eval().to(codec_device)
+                self.codec = NeuCodec.from_pretrained(codec_repo, revision=revision)
+                self.codec.eval().to(_torch_device(codec_device, "codec_device"))
             case "neuphonic/distill-neucodec":
-                self.codec = DistillNeuCodec.from_pretrained(codec_repo)
-                self.codec.eval().to(codec_device)
-            case "neuphonic/neucodec-onnx-decoder" | "neuphonic/neucodec-onnx-decoder-int8":
-
-                if codec_device != "cpu":
-                    raise ValueError("Onnx decoder only currently runs on CPU.")
-
-                try:
-                    from neucodec import NeuCodecOnnxDecoder
-                except ImportError as e:
-                    raise ImportError(
-                        "Failed to import the onnx decoder."
-                        " Ensure you have onnxruntime installed as well as neucodec >= 0.0.4."
-                    ) from e
-
-                self.codec = NeuCodecOnnxDecoder.from_pretrained(codec_repo)
-                self._is_onnx_codec = True
-
+                self.codec = DistillNeuCodec.from_pretrained(codec_repo, revision=revision)
+                self.codec.eval().to(_torch_device(codec_device, "codec_device"))
             case _:
                 raise ValueError(
-                    "Invalid codec repo! Must be one of:"
-                    " 'neuphonic/neucodec', 'neuphonic/distill-neucodec',"
-                    " 'neuphonic/neucodec-onnx-decoder'."
+                    "Invalid codec repo! Must be one of: 'neuphonic/neucodec',"
+                    " 'neuphonic/distill-neucodec', 'neuphonic/neucodec-onnx-decoder',"
+                    " 'neuphonic/neucodec-onnx-decoder-int8', or a local path to a .onnx decoder."
                 )
 
-    def infer(self, text: str, ref_codes: np.ndarray | torch.Tensor, ref_text: str) -> np.ndarray:
+    def infer(
+        self,
+        text: str,
+        ref_codes: np.ndarray | torch.Tensor,
+        ref_text: str,
+        emotion: str | None = None,
+        temperature: float = 1.0,
+        top_k: int = 50,
+    ) -> np.ndarray:
         """
         Perform inference to generate speech from text using the TTS model and reference audio.
 
         Args:
             text (str): Input text to be converted to speech.
             ref_codes (np.ndarray | torch.tensor): Encoded reference.
-            ref_text (str): Reference text for reference audio. Defaults to None.
+            ref_text (str): Transcript of the reference audio.
+            emotion (str | None): Emotion tag, e.g. "happy". BPE models only.
+            temperature (float): Sampling temperature.
+            top_k (int): Top-K sampling cutoff.
         Returns:
             np.ndarray: Generated speech waveform.
         """
+        emotion = self._check_emotion(emotion)
 
         # Generate tokens
         if self._is_quantized_model:
-            output_str = self._infer_ggml(ref_codes, ref_text, text)
+            output_str = self._infer_ggml(ref_codes, ref_text, text, emotion, temperature, top_k)
         else:
-            prompt_ids = self._apply_chat_template(ref_codes, ref_text, text)
-            output_str = self._infer_torch(prompt_ids)
+            torch.manual_seed(self._call_seed())
+            prompt_ids = self._apply_chat_template(ref_codes, ref_text, text, emotion)
+            output_str = self._infer_torch(prompt_ids, temperature, top_k)
 
         # Decode
         wav = self._decode(output_str)
-        watermarked_wav = (
-            wav
-            if self.watermarker is None
-            else self.watermarker.apply_watermark(wav, sample_rate=24_000)
-        )
-
-        return watermarked_wav
+        self._check_length(text, len(wav))
+        return self._watermark(wav)
 
     def infer_stream(
-        self, text: str, ref_codes: np.ndarray | torch.Tensor, ref_text: str
+        self,
+        text: str,
+        ref_codes: np.ndarray | torch.Tensor,
+        ref_text: str,
+        emotion: str | None = None,
+        temperature: float = 1.0,
+        top_k: int = 50,
     ) -> Generator[np.ndarray, None, None]:
         """
         Perform streaming inference to generate speech from
@@ -263,16 +394,41 @@ class NeuTTS:
         Args:
             text (str): Input text to be converted to speech.
             ref_codes (np.ndarray | torch.tensor): Encoded reference.
-            ref_text (str): Reference text for reference audio. Defaults to None.
+            ref_text (str): Transcript of the reference audio.
+            emotion (str | None): Emotion tag, e.g. "happy". BPE models only.
+            temperature (float): Sampling temperature.
+            top_k (int): Top-K sampling cutoff.
         Yields:
             np.ndarray: Generated speech waveform.
         """
+        emotion = self._check_emotion(emotion)
 
         if self._is_quantized_model:
-            return self._infer_stream_ggml(ref_codes, ref_text, text)
+            return self._infer_stream_ggml(ref_codes, ref_text, text, emotion, temperature, top_k)
 
         else:
             raise NotImplementedError("Streaming is not implemented for the torch backend!")
+
+    def _call_seed(self) -> int:
+        # A fixed seed pins every call; otherwise each call draws a fresh seed.
+        # The print makes any unseeded take recoverable by passing its seed.
+        if self._seed is not None:
+            return self._seed
+        seed = random.randint(0, 2**32)
+        print(f"Using seed {seed}")
+        return seed
+
+    def _check_emotion(self, emotion: str | None) -> str | None:
+        if emotion == "neutral":
+            emotion = None
+        if emotion is not None:
+            if self.input_format == "phonemes":
+                raise ValueError("Emotion is only supported by BPE models.")
+            if self._supported_emotions is not None and emotion not in self._supported_emotions:
+                raise ValueError(
+                    f"Unknown emotion '{emotion}'. Supported emotions: {self._supported_emotions}"
+                )
+        return emotion
 
     def encode_reference(self, ref_audio_path: str | Path):
         wav, _ = librosa.load(ref_audio_path, sr=16000, mono=True)
@@ -302,8 +458,24 @@ class NeuTTS:
                     recon = self.codec.decode_code(codes).cpu().numpy()
 
             return recon[0, 0, :]
-        else:
-            raise ValueError("No valid speech tokens found in the output.")
+        return np.zeros(0, dtype=np.float32)
+
+    def _check_length(self, text: str, n_samples: int) -> None:
+        seconds = n_samples / self.sample_rate
+        if seconds < max(0.1, _MIN_SECONDS_PER_CHARACTER * len(text.strip())):
+            warnings.warn(
+                f"The model stopped early: {seconds:.2f} s of audio for {len(text)} characters of "
+                "text. Generate it again, with another seed if you set one.",
+                stacklevel=3,
+            )
+
+    def _watermark(self, wav: np.ndarray) -> np.ndarray:
+        if self.watermarker is None or len(wav) == 0:
+            return wav
+        if len(wav) >= _PERTH_MIN:
+            return self.watermarker.apply_watermark(wav, sample_rate=24_000)
+        padded = np.pad(wav, (0, _PERTH_MIN - len(wav)))
+        return self.watermarker.apply_watermark(padded, sample_rate=24_000)[: len(wav)]
 
     def _to_phones(self, text: str) -> str:
         phones = self.phonemizer.phonemize([text])
@@ -312,18 +484,40 @@ class NeuTTS:
         return phones
 
     def _apply_chat_template(
-        self, ref_codes: list[int], ref_text: str, input_text: str
+        self, ref_codes: list[int], ref_text: str, input_text: str, emotion: str | None = None
     ) -> list[int]:
 
-        input_text = self._to_phones(ref_text) + " " + self._to_phones(input_text)
         speech_replace = self.tokenizer.convert_tokens_to_ids("<|SPEECH_REPLACE|>")
         speech_gen_start = self.tokenizer.convert_tokens_to_ids("<|SPEECH_GENERATION_START|>")
         text_replace = self.tokenizer.convert_tokens_to_ids("<|TEXT_REPLACE|>")
         text_prompt_start = self.tokenizer.convert_tokens_to_ids("<|TEXT_PROMPT_START|>")
         text_prompt_end = self.tokenizer.convert_tokens_to_ids("<|TEXT_PROMPT_END|>")
 
-        input_ids = self.tokenizer.encode(input_text, add_special_tokens=False)
-        chat = """user: Convert the text to speech:<|TEXT_REPLACE|>\nassistant:<|SPEECH_REPLACE|>"""
+        if self.input_format == "phonemes":
+            input_text = self._to_phones(ref_text) + " " + self._to_phones(input_text)
+            input_ids = self.tokenizer.encode(input_text, add_special_tokens=False)
+            chat = (
+                "user: Convert the text to speech:<|TEXT_REPLACE|>\n" "assistant:<|SPEECH_REPLACE|>"
+            )
+        else:
+            ref_text = _normalize_text(ref_text)
+            input_text = _normalize_text(input_text)
+            if emotion is None:
+                # Encode the concatenation in one pass so BPE resolves the boundary cleanly.
+                input_ids = self.tokenizer.encode(
+                    f"{ref_text} {input_text}", add_special_tokens=False
+                )
+            else:
+                emotion_token = f"<|{emotion.upper()}|>"
+                emotion_id = self.tokenizer.convert_tokens_to_ids(emotion_token)
+                if emotion_id == self.tokenizer.unk_token_id:
+                    raise ValueError(f"Emotion token {emotion_token} is not in the model vocab.")
+                input_ids = (
+                    self.tokenizer.encode(ref_text, add_special_tokens=False)
+                    + [emotion_id]
+                    + self.tokenizer.encode(input_text, add_special_tokens=False)
+                )
+            chat = """<|TEXT_REPLACE|><|SPEECH_REPLACE|>"""
         ids = self.tokenizer.encode(chat)
 
         text_replace_idx = ids.index(text_replace)
@@ -342,7 +536,7 @@ class NeuTTS:
 
         return ids
 
-    def _infer_torch(self, prompt_ids: list[int]) -> str:
+    def _infer_torch(self, prompt_ids: list[int], temperature: float = 1.0, top_k: int = 50) -> str:
         prompt_tensor = torch.tensor(prompt_ids).unsqueeze(0).to(self.backbone.device)
         speech_end_id = self.tokenizer.convert_tokens_to_ids("<|SPEECH_GENERATION_END|>")
         with torch.no_grad():
@@ -351,8 +545,8 @@ class NeuTTS:
                 max_length=self.max_context,
                 eos_token_id=speech_end_id,
                 do_sample=True,
-                temperature=1.0,
-                top_k=50,
+                temperature=temperature,
+                top_k=top_k,
                 use_cache=True,
                 min_new_tokens=50,
             )
@@ -362,36 +556,69 @@ class NeuTTS:
         )
         return output_str
 
-    def _infer_ggml(self, ref_codes: list[int], ref_text: str, input_text: str) -> str:
-        ref_text = self._to_phones(ref_text)
-        input_text = self._to_phones(input_text)
-
+    def _ggml_prompt(
+        self, ref_codes: list[int], ref_text: str, input_text: str, emotion: str | None = None
+    ) -> str:
         codes_str = "".join([f"<|speech_{idx}|>" for idx in ref_codes])
-        prompt = (
-            f"user: Convert the text to speech:<|TEXT_PROMPT_START|>{ref_text} {input_text}"
-            f"<|TEXT_PROMPT_END|>\nassistant:<|SPEECH_GENERATION_START|>{codes_str}"
+
+        if self.input_format == "phonemes":
+            ref_text = self._to_phones(ref_text)
+            input_text = self._to_phones(input_text)
+            return (
+                f"user: Convert the text to speech:<|TEXT_PROMPT_START|>{ref_text} {input_text}"
+                f"<|TEXT_PROMPT_END|>\nassistant:<|SPEECH_GENERATION_START|>{codes_str}"
+            )
+
+        ref_text = _normalize_text(ref_text)
+        input_text = _normalize_text(input_text)
+        if emotion is None:
+            text = f"{ref_text} {input_text}"
+        else:
+            emotion_token = f"<|{emotion.upper()}|>"
+            tokens = self.backbone.tokenize(emotion_token.encode(), add_bos=False, special=True)
+            if len(tokens) != 1:
+                raise ValueError(f"Emotion token {emotion_token} is not in the model vocab.")
+            text = f"{ref_text}{emotion_token}{input_text}"
+        return (
+            f"<|TEXT_PROMPT_START|>{text}<|TEXT_PROMPT_END|>"
+            f"<|SPEECH_GENERATION_START|>{codes_str}"
         )
+
+    def _infer_ggml(
+        self,
+        ref_codes: list[int],
+        ref_text: str,
+        input_text: str,
+        emotion: str | None = None,
+        temperature: float = 1.0,
+        top_k: int = 50,
+    ) -> str:
+        prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
+        # a full re-prefill keeps repeated calls bit-identical
+        self.backbone.reset()
         output = self.backbone(
             prompt,
             max_tokens=self.max_context,
-            temperature=1.0,
-            top_k=50,
+            temperature=temperature,
+            top_k=top_k,
             stop=["<|SPEECH_GENERATION_END|>"],
+            seed=self._call_seed(),
         )
         output_str = output["choices"][0]["text"]
         return output_str
 
     def _infer_stream_ggml(
-        self, ref_codes: torch.Tensor, ref_text: str, input_text: str
+        self,
+        ref_codes: torch.Tensor,
+        ref_text: str,
+        input_text: str,
+        emotion: str | None = None,
+        temperature: float = 1.0,
+        top_k: int = 50,
     ) -> Generator[np.ndarray, None, None]:
-        ref_text = self._to_phones(ref_text)
-        input_text = self._to_phones(input_text)
-
-        codes_str = "".join([f"<|speech_{idx}|>" for idx in ref_codes])
-        prompt = (
-            f"user: Convert the text to speech:<|TEXT_PROMPT_START|>{ref_text} {input_text}"
-            f"<|TEXT_PROMPT_END|>\nassistant:<|SPEECH_GENERATION_START|>{codes_str}"
-        )
+        prompt = self._ggml_prompt(ref_codes, ref_text, input_text, emotion)
+        # a full re-prefill keeps repeated calls bit-identical
+        self.backbone.reset()
 
         audio_cache: list[np.ndarray] = []
         token_cache: list[str] = [f"<|speech_{idx}|>" for idx in ref_codes]
@@ -401,10 +628,11 @@ class NeuTTS:
         for item in self.backbone(
             prompt,
             max_tokens=self.max_context,
-            temperature=1.0,
-            top_k=50,
+            temperature=temperature,
+            top_k=top_k,
             stop=["<|SPEECH_GENERATION_END|>"],
             stream=True,
+            seed=self._call_seed(),
         ):
             output_str = item["choices"][0]["text"]
             token_cache.append(output_str)
@@ -432,11 +660,7 @@ class NeuTTS:
                 )
                 curr_codes = token_cache[tokens_start:tokens_end]
                 recon = self._decode("".join(curr_codes))
-                recon = (
-                    recon
-                    if self.watermarker is None
-                    else self.watermarker.apply_watermark(recon, sample_rate=24_000)
-                )
+                recon = self._watermark(recon)
                 recon = recon[sample_start:sample_end]
                 audio_cache.append(recon)
 
@@ -463,14 +687,13 @@ class NeuTTS:
             ) * self.hop_length
             curr_codes = token_cache[tokens_start:]
             recon = self._decode("".join(curr_codes))
-            recon = (
-                recon
-                if self.watermarker is None
-                else self.watermarker.apply_watermark(recon, sample_rate=24_000)
-            )
+            recon = self._watermark(recon)
             recon = recon[sample_start:]
             audio_cache.append(recon)
 
             processed_recon = _linear_overlap_add(audio_cache, stride=self.streaming_stride_samples)
             processed_recon = processed_recon[n_decoded_samples:]
             yield processed_recon
+
+        n_generated = sum("<|speech_" in token for token in token_cache[len(ref_codes) :])
+        self._check_length(input_text, n_generated * self.hop_length)

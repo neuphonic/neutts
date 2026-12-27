@@ -1,0 +1,62 @@
+# Builds and tests neutts-espeak-ng (packaging/neutts-espeak-ng): the sdist, then one wheel per system from it.
+# Build only: the files are kept as workflow artifacts, nothing is published.
+name: neutts-espeak-ng wheels
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/neutts-espeak-ng/fetch_sources.sh
+      - run: pipx run build --sdist -o dist packaging/neutts-espeak-ng
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  wheels:
+    needs: sdist
+    name: wheel ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-2022 has Visual Studio 2022, the compiler of neutts 1.4.1's Windows wheel
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2022, windows-11-arm]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - name: Find the sdist
+        shell: bash
+        run: echo "SDIST=$(ls dist/*.tar.gz)" >> "$GITHUB_ENV"
+      # The wheel is built from the sdist, so the sdist is proven complete; the test phonemizes 1,044 sentences.
+      - uses: pypa/cibuildwheel@v4.4.0
+        with:
+          package-dir: ${{ env.SDIST }}
+          output-dir: wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  hashes:
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+          merge-multiple: true
+      - run: cd all && sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: all/SHA256SUMS
