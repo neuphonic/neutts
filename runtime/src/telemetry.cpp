@@ -63,6 +63,16 @@ struct StockVoice {
     const char * name;
 };
 const StockVoice kStockVoices[] = {
+    {"695b56bd17746bbe", "arthur"},
+    {"1e4c43d6a50ba9e9", "nora"},
+    {"df9b1f828d97fc0d", "javier"},
+    {"cd31af6843e7782e", "valeria"},
+    {"20858b7ca7064ee1", "elise"},
+    {"3bb79714f5f401de", "luca"},
+    {"fb2d3517ef2ab025", "ren"},
+    {"9e86ff5e25ab0020", "sofia"},
+    {"f28e145a4f805ae2", "lin"},
+    {"340f5914012af322", "jun"},
     {"70269ae8443989c5", "amelia"},
     {"f6f6fb0b23b112ea", "oscar"},
     {"d786538fcb55b40f", "jonas"},
@@ -451,7 +461,10 @@ std::string utc_day() {
 bool env_off(const char * name, std::initializer_list<const char *> off_values) {
     const char * v = std::getenv(name);
     if (!v) return false;
-    std::string s = v;
+    std::string  s     = v;
+    const char * blank = " \t\r\n";
+    s.erase(s.find_last_not_of(blank) + 1);  // cmd's `set NAME=0 && ...` keeps the space
+    s.erase(0, s.find_first_not_of(blank));
     for (char & c : s) c = (char) (c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
     for (const char * o : off_values) {
         if (s == o) return true;

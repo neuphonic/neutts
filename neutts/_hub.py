@@ -2,6 +2,7 @@
 
 import getpass
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +35,25 @@ _RELEASES = {
     "neuphonic/neucodec-onnx-decoder": "ac01424f74ea25b245132252168e2191b3d859fa",
     "neuphonic/neucodec-onnx-decoder-int8": "d4b449d34211ffe3b5efc57fa464b37393f8ce7f",
 }
+# The files of the release's Core ML models.
+_CORE_ML = tuple(
+    f"{model}.mlmodelc/{file}"
+    for model in (
+        "neutts-backbone-q8_0.prefill",
+        *(f"neutts-decoder-q8_0.seanet{kind}{n}" for kind in ("", "p") for n in (1, 2, 4, 8)),
+    )
+    for file in (
+        "analytics/coremldata.bin",
+        "coremldata.bin",
+        "metadata.json",
+        "model.mil",
+        "weights/weight.bin",
+    )
+)
+
+
+# The model's licence, which comes with every download of its files.
+_LICENCES = ("LICENSE", "licenses/*")
 
 
 def pinned(repo, revision=None):
@@ -42,7 +62,8 @@ def pinned(repo, revision=None):
 
 
 def _snapshot(repo, patterns, revision):
-    """The local folder with a repo's files that match `patterns`; without a connection, as cached."""
+    """The local folder with a repo's files that match `patterns`. A commit that is already on disk
+    is used without asking the Hub; without a connection, so is whatever is cached."""
     try:
         from httpx2 import TransportError  # huggingface_hub 2.x
     except ImportError:
@@ -50,17 +71,57 @@ def _snapshot(repo, patterns, revision):
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError
 
+    # A look-up on disk fails for any file it asks for that the cache lacks (the Hub's cached
+    # listing of a commit names every file), and neutts 2.0 caches hold no licence files.
+    model_files = [name for name in patterns if name not in _LICENCES]
+    if re.fullmatch("[0-9a-f]{40}", revision):  # a branch or a tag can move
+        folder = _cached(repo, model_files, revision)
+        if folder:
+            return folder
+    # Offline, newer huggingface_hub versions raise LocalEntryNotFoundError for a cached branch
+    # whose listing names files the cache lacks, such as the licence files.
     try:
         return snapshot_download(repo, allow_patterns=patterns, revision=revision)
-    except (ConnectionError, TransportError, HfHubHTTPError) as error:
+    except (ConnectionError, TransportError, HfHubHTTPError, LocalEntryNotFoundError) as error:
         if isinstance(error, HfHubHTTPError) and error.response.status_code < 500:
+            # Hugging Face may refuse the licence files to a caller it lets see the commit.
+            # huggingface_hub writes the branch's ref before it downloads files, so the cache
+            # look-up finds the commit just resolved.
+            refused = error.response.status_code in (401, 403)
+            folder = refused and _cached(repo, model_files, revision)
+            if folder:
+                return folder
             raise
         try:
             return snapshot_download(
-                repo, allow_patterns=patterns, revision=revision, local_files_only=True
+                repo, allow_patterns=model_files, revision=revision, local_files_only=True
             )
         except LocalEntryNotFoundError:
             raise error from None
+
+
+def _cached(repo, model_files, revision):
+    """The local folder of `revision` if it holds every one of `model_files`, else None."""
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    try:
+        folder = snapshot_download(
+            repo, allow_patterns=model_files, revision=revision, local_files_only=True
+        )
+    except LocalEntryNotFoundError:
+        return None
+    return folder if all(_on_disk(folder, name) for name in model_files) else None
+
+
+def _on_disk(folder, pattern):
+    """Whether `folder` is known to hold every file of `pattern`: after a download that broke off,
+    or one for another call, it holds only some of the repo's files."""
+    folder = Path(folder)
+    if pattern == "*.gguf":  # the repos it is used for hold one
+        return any(file.is_file() for file in folder.rglob(pattern))
+    names = _CORE_ML if pattern == "*.mlmodelc/*" else (pattern,)
+    return all((folder / name).is_file() for name in names)
 
 
 def download_gguf(repo, revision=None):
@@ -83,10 +144,12 @@ def _one_gguf(repo, files):
 
 
 def download(repo, names, core_ml, revision=None):
-    """The local folder with a repo's files `names`, and its Core ML models if `core_ml`."""
+    """The local folder with a repo's files `names`, its licence files, and its Core ML models if
+    `core_ml`. Model files already on disk are used even if the licence files aren't there."""
     from huggingface_hub.errors import HfHubHTTPError
 
-    patterns = ["config.json", *names]  # Hugging Face counts downloads by config.json
+    # Hugging Face counts downloads by config.json
+    patterns = ["config.json", *names, *_LICENCES]
     if core_ml:
         patterns.append("*.mlmodelc/*")
     asked = False

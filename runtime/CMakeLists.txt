@@ -14,7 +14,7 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NEUTTS_VERSION LIMIT_COUNT 1)
 option(NEUTTS_CHINESE "Chinese text front-end" ON)
 option(NEUTTS_JAPANESE "Japanese text front-end (its dictionary comes with the model files)" ON)
 option(NEUTTS_CLI "the neutts command-line tool" ON)
-option(NEUTTS_TESTS "the usage report's tests (tests/)" OFF)
+option(NEUTTS_TESTS "the tests (tests/)" OFF)
 option(NEUTTS_SHARED "libneutts as a shared library that exports only the neutts_* API" OFF)
 set(NEUTTS_CPU_TIERS "" CACHE STRING
     "ggml's CPU code built once per CPU tier and sealed, by scripts/build_apple.sh and scripts/build_android.sh")
@@ -168,11 +168,18 @@ set_source_files_properties(
     ${RT}/src/matmul.cpp ${RT}/src/matmul_chain.cpp ${RT}/src/matmul_sme.cpp src/engine/neutts_mini.cpp
     PROPERTIES COMPILE_OPTIONS "${engine_options}")
 
+# The kernels' functions and loops start on cache lines, so their speed doesn't depend on where the linker puts them
+# (up to 0.3% of the time to the first audio).
+if(NEUTTS_X86 AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_options(ggml-cpu PRIVATE -falign-functions=64 -falign-loops=64)
+    target_compile_options(neutts_engine PRIVATE -falign-functions=64 -falign-loops=64)
+endif()
+
 # the text front-end
 include(cmake/normaliser.cmake)
 
 # the library
-set(NEUTTS_SOURCES src/neutts.cpp src/telemetry.cpp src/written_text.cpp)
+set(NEUTTS_SOURCES src/neutts.cpp src/telemetry.cpp src/word_source.cpp src/written_text.cpp)
 if(APPLE)
     list(APPEND NEUTTS_SOURCES src/telemetry_apple.m)
     set_source_files_properties(src/telemetry_apple.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -215,6 +222,8 @@ if(NEUTTS_CHINESE)
 endif()
 if(NEUTTS_JAPANESE)
     target_compile_definitions(neutts PRIVATE NEUTTS_HAVE_JAPANESE)
+    target_sources(neutts PRIVATE src/ja_words.cpp)
+    target_link_libraries(neutts PRIVATE neutts_openjtalk)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND GGML_CPU_ARM_ARCH MATCHES "dotprod" AND NOT NEUTTS_CPU_TIERS)
     target_compile_definitions(neutts PRIVATE NEUTTS_NEEDS_DOTPROD)   # checked before the engine runs
@@ -259,6 +268,18 @@ if(NEUTTS_TESTS)
         target_include_directories(neutts-telemetry-size-test PRIVATE src)
         get_target_property(neutts_defs neutts COMPILE_DEFINITIONS)
         target_compile_definitions(neutts-telemetry-size-test PRIVATE ${neutts_defs})
+    endif()
+    if(UNIX AND NOT NEUTTS_SHARED)
+        add_executable(neutts-cpu-quota-test tests/cpu_quota_test.cpp)
+        target_link_libraries(neutts-cpu-quota-test PRIVATE neutts_engine)
+    endif()
+    if(GGML_CPU_KLEIDIAI AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NEUTTS_SHARED)
+        add_executable(neutts-kleidiai-test tests/kleidiai_test.cpp)
+        target_link_libraries(neutts-kleidiai-test PRIVATE neutts_engine)
+    endif()
+    if(NOT WIN32)
+        add_executable(neutts-stream-test tests/stream_test.c)
+        target_link_libraries(neutts-stream-test PRIVATE neutts)
     endif()
     if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
         # An app as far as the Apple layer can tell: its Info.plist is in the binary.

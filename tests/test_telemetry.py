@@ -287,6 +287,12 @@ def test_a_full_outbox_and_files_that_cannot_be_deleted_count_once(tmp_path, mon
     for _ in range(8):
         exit_of(reporter(server, tmp_path, report()))
         later(tmp_path)
+    # a busy machine can end a 0.1 s send before its reports are across: later sends that get answers deliver them
+    monkeypatch.setattr(_telemetry, "BOUND", 2)
+    server.hold = 0
+    for _ in range(6):
+        exit_of(reporter(server, tmp_path))
+        later(tmp_path)
     assert server.total() == 8
 
 
@@ -714,8 +720,8 @@ def real_library():
 
 
 @pytest.mark.parametrize("variable, value, enabled", [
-    (None, None, 1), ("NEUTTS_TELEMETRY", "0", 0), ("NEUTTS_TELEMETRY", "off", 0), ("DO_NOT_TRACK", "1", 0),
-    ("CI", "true", 0), ("GITHUB_ACTIONS", "true", 0),
+    (None, None, 1), ("NEUTTS_TELEMETRY", "0", 0), ("NEUTTS_TELEMETRY", "off", 0), ("NEUTTS_TELEMETRY", "0 ", 0),
+    ("DO_NOT_TRACK", "1", 0), ("CI", "true", 0), ("GITHUB_ACTIONS", "true", 0),
 ])
 def test_switches(variable, value, enabled):
     lib = real_library()
@@ -756,13 +762,13 @@ def test_end_to_end(monkeypatch, tmp_path, capsys, server):
 
     if not lib.neutts_options_default().telemetry:
         plain = NeuTTSMini(MODEL, neural_engine="off", seed=0)
-        plain.infer("Not counted.", speaker="amelia")
+        plain.infer("Not counted.", speaker="arthur")
         assert _telemetry._reporter is None and _telemetry._take(lib) is None
         assert "NEUTTS_TELEMETRY" not in capsys.readouterr().err
         assert not (tmp_path / "t").exists()
 
     tts = NeuTTSMini(MODEL, neural_engine="off", seed=0, telemetry=True)
-    tts.infer("Hello there.", speaker="amelia")
+    tts.infer("Hello there.", speaker="arthur")
     assert capsys.readouterr().err.count("NEUTTS_TELEMETRY=0") == 1  # the notice, as reporting starts
     r = _telemetry._reporter
     r.keep()
@@ -775,21 +781,21 @@ def test_end_to_end(monkeypatch, tmp_path, capsys, server):
     if fields >= 2:
         assert kept["languages"] == {"en": 1}
     if fields >= 3:
-        assert kept["voices"] == {"stock:amelia": 1}
+        assert kept["voices"] == {"stock:arthur": 1}
     assert "Hello" not in json.dumps(kept) and MODEL not in json.dumps(kept)
 
     off = NeuTTSMini(MODEL, neural_engine="off", seed=0, telemetry=False)
-    off.infer("Not counted.", speaker="amelia")
+    off.infer("Not counted.", speaker="arthur")
     off.close()
     assert len(files(tmp_path / "t")) == 1  # nothing counted for the model opened with telemetry=False
 
     r.save_at = 0  # 15 minutes have passed
-    tts.infer("Hello again.", speaker="amelia")
+    tts.infer("Hello again.", speaker="arthur")
     assert len(files(tmp_path / "t")) == 2 and r.save_at > time.monotonic()
     r.save_at = 0
-    list(tts.infer_stream("Hello again.", speaker="amelia"))
+    list(tts.infer_stream("Hello again.", speaker="arthur"))
     assert len(files(tmp_path / "t")) == 3
-    tts.infer("Hello again.", speaker="amelia")
+    tts.infer("Hello again.", speaker="arthur")
     assert len(files(tmp_path / "t")) == 3
     tts.close()  # keeps what was counted
     assert len(files(tmp_path / "t")) == 4

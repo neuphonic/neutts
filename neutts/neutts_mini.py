@@ -6,6 +6,7 @@ import json
 import os
 import queue
 import random
+import re
 import sys
 import tempfile
 import threading
@@ -106,6 +107,18 @@ class Word(NamedTuple):
     end: float
 
 
+class WrittenWord(NamedTuple):
+    """A part of the text as written, and when it is spoken: text == the_text[char_start:char_end].
+    A part that isn't read out (a symbol the front-end leaves out) has spoken False and start == end."""
+
+    text: str
+    start: float  # seconds
+    end: float
+    char_start: int
+    char_end: int
+    spoken: bool
+
+
 class NeuTTSMini:
     """NeuTTS Mini 1: the small streaming model, on its own CPU runtime.
 
@@ -125,22 +138,23 @@ class NeuTTSMini:
         watermark (bool | None): Marks the audio with Resemble AI's Perth watermark, which
             `pip install "neutts[watermark]"` installs. False: off. True: Perth is required. None:
             when Perth is installed. Any other value raises TypeError.
-        telemetry (bool | None): The usage report (runtime/README.md, "Telemetry"): counts
-            only, never the text or the audio. True: on. False: off. None: the build's default
-            (on). NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1 turns it off for every model.
+        telemetry (bool | None): The usage report (runtime/README.md, "Telemetry"): counts, the
+            library version, the platform and the processor type, never the text or the audio. True:
+            on. False: off. None: the build's default (on). NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1
+            in the environment turns it off for every model: set it before the first model opens.
         revision (str | None): The branch, tag or commit of the Hugging Face repo to download, such
             as "main" for the newest files. None: the one this version of the package was released
             with.
 
-    Calls from several threads take turns. One call speaks at most 30 seconds: longer text is
-    refused, or its audio stops at the limit with a warning. Don't use a model in a process forked
-    after it was opened: open it in that process.
+    Calls from several threads take turns. One call speaks at most 30 seconds (with sentences=True,
+    each sentence does): longer text is refused, or its audio stops at the limit with a warning.
+    Don't use a model in a process forked after it was opened: open it in that process.
     """
 
     BACKBONE_FILE = "neutts-backbone-q8_0.gguf"
     DECODER_FILE = "neutts-decoder-q8_0.gguf"
     ENCODER_FILE = "neutts-voice-encoder-q8_0.gguf"  # only add_voice needs it
-    SPEAKERS = tuple(_VOICES)
+    SPEAKERS = tuple(name for name, info in _VOICES.items() if "replaced_by" not in info)
 
     def __init__(
         self,
@@ -216,36 +230,69 @@ class NeuTTSMini:
         return self._infer(text, speaker, language, with_words=False)[0]
 
     def infer_with_words(
-        self, text: str, speaker: str | None = None, language: str | None = None
-    ) -> tuple[np.ndarray, list[Word]]:
+        self,
+        text: str,
+        speaker: str | None = None,
+        language: str | None = None,
+        as_written: bool = True,
+    ) -> tuple[np.ndarray, list[WrittenWord]] | tuple[np.ndarray, list[Word]]:
         """
-        The same as infer, and when each word is spoken: (waveform, [Word(text, start, end)]).
-        Each word comes back in the form the model reads: numbers written out, Chinese as pinyin
-        with tone numbers (such as wo3), Japanese as kana.
+        The same as infer, and when each word is spoken: (waveform, [WrittenWord]). The words are
+        as written in `text` ("$5"), in order and with every part of the text that isn't space.
+        as_written=False: the words in the form the model reads instead ("five" and "dollars"), as
+        [Word(text, start, end)]: numbers written out, Chinese as pinyin with tone numbers (such as
+        wo3), Japanese as kana.
         """
-        return self._infer(text, speaker, language, with_words=True)
+        if not isinstance(as_written, bool):
+            raise TypeError(f"as_written must be a bool, not {type(as_written).__name__}")
+        return self._infer(text, speaker, language, with_words="written" if as_written else True)
 
     def infer_stream(
-        self, text: str, speaker: str | None = None, language: str | None = None
+        self,
+        text: str,
+        speaker: str | None = None,
+        language: str | None = None,
+        sentences: bool = False,
     ) -> Generator[np.ndarray, None, None]:
         """
         Perform streaming inference: the same arguments as infer, yielding audio as it is made.
         Stopping early (a break, or close()) stops the generation. The audio starts at the first
         word.
+
+        sentences=True makes a text of several sentences one sentence at a time, each as a call of
+        its own would make it with the same seed (but a Chinese sentence over about 19 seconds, or a
+        Japanese one over about 26, is not made in parts), so the audio of a long text starts sooner.
+        The dot of an initial ("J. Smith") and of some abbreviations also ends a sentence. The limit
+        of 30 seconds is then each sentence's: one that would clearly take longer raises ValueError
+        when its turn comes, after the audio of the sentences before it. The audio stops, with a
+        warning, at one that reaches the limit. The text can have up to 2,000 characters, or 600
+        without a space.
         """
-        return self._chunks(*self._request(text, speaker, language))
+        if not isinstance(sentences, bool):
+            raise TypeError(f"sentences must be a bool, not {type(sentences).__name__}")
+        return self._chunks(*self._request(text, speaker, language), sentences=sentences)
 
     def infer_stream_with_words(
-        self, text: str, speaker: str | None = None, language: str | None = None
-    ) -> Generator[tuple[np.ndarray, list[Word]], None, None]:
+        self,
+        text: str,
+        speaker: str | None = None,
+        language: str | None = None,
+        as_written: bool = True,
+        sentences: bool = False,
+    ) -> Generator[tuple[np.ndarray, list[WrittenWord]] | tuple[np.ndarray, list[Word]], None, None]:
         """
         The same as infer_stream, and when each word is spoken: yields (chunk, words), the words
         whose times became known since the chunk before. With the same seed, the chunks are
-        infer_stream's and the words together are infer_with_words's.
-        Each word comes back in the form the model reads: numbers written out, Chinese as pinyin
-        with tone numbers (such as wo3), Japanese as kana.
+        infer_stream's and the words together are infer_with_words's (with the same as_written).
+        sentences=True: as in infer_stream.
         """
-        return self._chunks(*self._request(text, speaker, language), with_words=True)
+        if not isinstance(as_written, bool):
+            raise TypeError(f"as_written must be a bool, not {type(as_written).__name__}")
+        if not isinstance(sentences, bool):
+            raise TypeError(f"sentences must be a bool, not {type(sentences).__name__}")
+        request = self._request(text, speaker, language)
+        with_words = _WrittenParts(text) if as_written else True
+        return self._chunks(*request, with_words=with_words, sentences=sentences)
 
     def add_voice(
         self,
@@ -335,6 +382,23 @@ class NeuTTSMini:
     def warmup(self) -> None:
         self.infer("Warming up.", language="en")
 
+    def prepare(self) -> None:
+        """
+        Call it when you expect a call soon, for example as the user starts to talk to an assistant:
+        after an idle spell, its audio can then start sooner on a Mac's Neural Engine. It returns at
+        once, changes no audio, and keeps some CPU cores busy until the call starts, for at most
+        half a second. Without the Neural Engine, while its models still load (see compute), and
+        during another call, it does nothing.
+        """
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            if not self._model:
+                raise ValueError("the model is closed")
+            _runtime.check(self._lib.neutts_model_prepare(self._model))
+        finally:
+            self._lock.release()
+
     @property
     def compute(self) -> str:
         """What the next call runs on: "cpu", "cpu (neural engine loading)" or "neural engine"."""
@@ -417,7 +481,7 @@ class NeuTTSMini:
     def _call_seed(self):
         if self._seed is not None:
             return self._seed
-        seed = random.randint(0, 2**32)
+        seed = random.randint(0, 2**32 - 1)
         print(f"Using seed {seed}")
         return seed
 
@@ -442,13 +506,22 @@ class NeuTTSMini:
                 return language
         raise ValueError(f"Unsupported language '{language}'.")
 
-    def _speaker(self, speaker, language):
+    def _speaker(self, speaker, language, stacklevel):
         if speaker is None:
             base = _base(language)
-            speaker = next((n for n, v in _VOICES.items() if v["language"] == base), "amelia")
+            speaker = next(
+                (n for n in self.SPEAKERS if _VOICES[n]["language"] == base), self.SPEAKERS[0]
+            )
         if speaker not in _VOICES and speaker not in self._added:
             known = [*self.SPEAKERS, *self._added]
             raise ValueError(f"Unknown speaker '{speaker}'. Available speakers: {known}")
+        replaced_by = _VOICES.get(speaker, {}).get("replaced_by")
+        if replaced_by:
+            warnings.warn(
+                f"The voice '{speaker}' will be removed in a later version: use '{replaced_by}'",
+                FutureWarning,
+                stacklevel=stacklevel,
+            )
         if speaker in _VOICES and _VOICES[speaker]["language"] == "ja":
             self._find_japanese()  # its transcript is read with the dictionary
         return speaker
@@ -472,13 +545,14 @@ class NeuTTSMini:
             self._open_voices[speaker] = voice
         return self._open_voices[speaker]
 
-    def _request(self, text, speaker, language):
+    def _request(self, text, speaker, language, stacklevel=3):
         text = _runtime.c_text(text)
         language = self.language if language is None else self._check_language(language)
-        return self._speaker(speaker, language), text, language.encode(), self._call_seed()
+        speaker = self._speaker(speaker, language, stacklevel + 1)
+        return speaker, text, language.encode(), self._call_seed()
 
     def _infer(self, text, speaker, language, with_words):
-        speaker, *request = self._request(text, speaker, language)
+        speaker, *request = self._request(text, speaker, language, stacklevel=4)
         lib, audio = self._lib, C.c_void_p()
         with _Turn(self):
             voice = self._open(speaker)
@@ -495,6 +569,8 @@ class NeuTTSMini:
             n = C.c_size_t()
             samples = lib.neutts_audio_samples(audio, C.byref(n))
             wav = self._watermark(_copy(samples, n.value))
+            if with_words == "written":
+                return wav, self._written_words(audio, text)
             return wav, self._words(audio) if with_words else None
         finally:
             lib.neutts_audio_free(audio)
@@ -510,8 +586,19 @@ class NeuTTSMini:
             words.append(Word(text.value.decode("utf-8"), max(0.0, start.value), end.value))
         return words
 
-    def _chunks(self, speaker, *request, with_words=False):
-        turn, stream = _Turn(self), _Stream(with_words)
+    def _written_words(self, audio, text):
+        words, ranges = self._words(audio), []
+        with _Turn(self):
+            for i in range(len(words)):
+                b, e = C.c_size_t(), C.c_size_t()
+                _runtime.check(
+                    self._lib.neutts_audio_word_source(self._model, audio, i, C.byref(b), C.byref(e))
+                )
+                ranges.append((b.value, e.value))
+        return _written(text, words, ranges)
+
+    def _chunks(self, speaker, *request, with_words=False, sentences=False):
+        turn, stream = _Turn(self), _Stream(with_words, sentences)
         turn.__enter__()  # the stream's thread gives the turn back
         try:
             request = (self._open(speaker), *request)
@@ -526,7 +613,7 @@ class NeuTTSMini:
             context = np.zeros(0, dtype=np.float32)
             words = []
             while (chunk := stream.chunks.get()) is not None:
-                if isinstance(chunk, Word):
+                if isinstance(chunk, tuple):
                     words.append(chunk)
                     continue
                 if self._watermarker is None:
@@ -588,8 +675,9 @@ class _Turn:
 class _Stream:
     """Audio on its way from the engine's thread to the caller. Unread audio pauses the engine."""
 
-    def __init__(self, with_words=False):
+    def __init__(self, with_words=False, sentences=False):
         self.with_words = with_words
+        self.sentences = sentences
         self.chunks = queue.Queue(maxsize=32)
         self.stop = threading.Event()
         self.opened_by = self.reader = threading.get_ident()  # reader: the thread that last read it
@@ -627,16 +715,50 @@ class _Stream:
                 self.error = e
                 return 0
 
+        written = self.with_words if isinstance(self.with_words, _WrittenParts) else None
+
         def on_word(index, text, start, end, _):
             try:
-                self.put(Word(text.decode("utf-8"), max(0.0, start), end))
+                word = Word(text.decode("utf-8"), max(0.0, start), end)
+                for w in written.add(index, word) if written else [word]:
+                    self.put(w)
+            except BaseException as e:
+                self.error = e
+                self.stop.set()
+
+        def on_sources(n, begins, ends, _):
+            try:
+                written.plan([(begins[i], ends[i]) for i in range(n)])
             except BaseException as e:
                 self.error = e
                 self.stop.set()
 
         lib, audio = tts._lib, C.c_void_p()
         try:
-            if self.with_words:
+            if self.sentences:
+                options = lib.neutts_stream_options_default()
+                options.sentences = 1
+                status = lib.neutts_synthesize_stream_ex(
+                    tts._model,
+                    *request,
+                    C.byref(options),
+                    _runtime.AUDIO_CALLBACK(on_audio),
+                    _runtime.SOURCES_CALLBACK(on_sources) if written else _runtime.SOURCES_CALLBACK(),
+                    _runtime.WORD_CALLBACK(on_word) if self.with_words else _runtime.WORD_CALLBACK(),
+                    None,
+                    C.byref(audio),
+                )
+            elif written:
+                status = lib.neutts_synthesize_stream_sources(
+                    tts._model,
+                    *request,
+                    _runtime.AUDIO_CALLBACK(on_audio),
+                    _runtime.SOURCES_CALLBACK(on_sources),
+                    _runtime.WORD_CALLBACK(on_word),
+                    None,
+                    C.byref(audio),
+                )
+            elif self.with_words:
                 status = lib.neutts_synthesize_stream_words(
                     tts._model,
                     *request,
@@ -650,6 +772,9 @@ class _Stream:
                     tts._model, *request, _runtime.AUDIO_CALLBACK(on_audio), None, C.byref(audio)
                 )
             _runtime.check(status)
+            if written:
+                for w in written.finish():
+                    self.put(w)
             self.cut_short = bool(lib.neutts_audio_cut_short(audio))
         except Exception as e:
             self.error = self.error or e
@@ -659,6 +784,108 @@ class _Stream:
             tts._lock.release()
             self.end()
             _telemetry.called()
+
+
+class _WrittenParts:
+    """_written's [WrittenWord] for a stream, each part as soon as its last word's times are
+    known: plan() gives every word's bytes before the first word, add() each word in order. The
+    text after the last word's part comes with the last word, which arrives before the last chunk."""
+
+    def __init__(self, text):
+        self.text, self.raw = text, text.encode("utf-8")
+        self.char_at = np.cumsum([0] + [len(c.encode("utf-8")) for c in text])
+        self.spans, self.last = [], []  # per word: (char_start, char_end) and whether it ends a part
+        self.open, self.at, self.t = None, 0, None  # the part being built [cs, ce, start, end]
+        self.done = False
+
+    def plan(self, ranges):
+        self.spans = [
+            (
+                int(np.searchsorted(self.char_at, min(b, len(self.raw)), side="right") - 1),
+                int(np.searchsorted(self.char_at, min(e, len(self.raw)), side="left")),
+            )
+            for b, e in ranges
+        ]
+        # A word ends a part when the next word starts a new one (_written's rule)
+        ce_run, self.last = None, [False] * len(self.spans)
+        prev = None
+        for i, (cs, ce) in enumerate(self.spans):
+            if ce_run is not None and (cs < ce_run or ce <= cs):
+                ce_run = max(ce_run, ce)
+            elif ce > cs:
+                if prev is not None:
+                    self.last[prev] = True
+                ce_run = ce
+            else:
+                continue
+            prev = i
+        if prev is not None:
+            self.last[prev] = True
+
+    def add(self, index, word):
+        if index >= len(self.spans):
+            return []
+        out = self._add(index, word)
+        return out + self.finish() if index == len(self.spans) - 1 else out
+
+    def _add(self, index, word):
+        cs, ce = self.spans[index]
+        p = self.open
+        if p is not None and (cs < p[1] or ce <= cs):
+            p[1], p[3] = max(p[1], ce), max(p[3], word.end)
+        elif ce > cs:
+            self.open = p = [cs, ce, word.start, word.end]
+        else:
+            return []
+        if not self.last[index]:
+            return []
+        self.open = None
+        return self._emit(p)
+
+    def finish(self):
+        if self.done:
+            return []
+        self.done = True
+        out = self._emit(self.open) if self.open is not None else []
+        self.open = None
+        return out + self._emit([len(self.text), len(self.text), None, None])
+
+    def _emit(self, part):
+        cs, ce, start, end = part
+        if self.t is None:
+            self.t = start if start is not None else 0.0
+        out = []
+        for m in re.finditer(r"\S+", self.text[self.at : cs]):
+            out.append(WrittenWord(m.group(), self.t, self.t, self.at + m.start(), self.at + m.end(), False))
+        if start is not None:
+            start = max(start, self.t)
+            out.append(WrittenWord(self.text[cs:ce], start, max(end, start), cs, ce, True))
+            self.t, self.at = max(end, start), ce
+        return out
+
+
+def _written(text, words, ranges):
+    """[WrittenWord] from the spoken words and the bytes of text.encode() each reads."""
+    raw = text.encode("utf-8")
+    char_at = np.cumsum([0] + [len(c.encode("utf-8")) for c in text])  # bytes -> characters
+    parts = []  # [char_start, char_end, start, end]
+    for word, (b, e) in zip(words, ranges):
+        cs = int(np.searchsorted(char_at, min(b, len(raw)), side="right") - 1)
+        ce = int(np.searchsorted(char_at, min(e, len(raw)), side="left"))
+        if parts and (cs < parts[-1][1] or ce <= cs):  # the same part as the word before
+            parts[-1][1] = max(parts[-1][1], ce)
+            parts[-1][3] = max(parts[-1][3], word.end)
+        elif ce > cs:
+            parts.append([cs, ce, word.start, word.end])
+    out, at, t = [], 0, parts[0][2] if parts else 0.0
+    for cs, ce, start, end in parts + [[len(text), len(text), None, None]]:
+        for m in re.finditer(r"\S+", text[at:cs]):
+            out.append(WrittenWord(m.group(), t, t, at + m.start(), at + m.end(), False))
+        if start is not None:
+            start = max(start, t)
+            out.append(WrittenWord(text[cs:ce], start, max(end, start), cs, ce, True))
+            t, at = max(end, start), ce
+    return out
 
 
 def _mono(audio):

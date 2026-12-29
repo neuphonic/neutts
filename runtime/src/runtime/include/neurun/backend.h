@@ -14,6 +14,8 @@ int performance_cores();
 
 int default_threads();
 
+int cpu_quota(const char * cgroup = "/sys/fs/cgroup");
+
 int step_threads(int threads);
 
 class Compute {

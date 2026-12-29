@@ -46,8 +46,8 @@ Kokoro at 1, 2 and 4. Phonon's iPhone SDK has no thread setting, so its rows say
 
 ## Limits, to state with the numbers
 
-- Kokoro does not stream: it hands over a sentence, or the part up to a comma, when it is finished, so its first audio
-  comes late. Compare its first audio with the other two only as not streaming against streaming.
+- Kokoro makes each sentence, or the part up to a comma, whole: it hands it over when it is finished, so its first audio
+  comes late. Compare its first audio with the other two only as whole clauses against streaming.
 - Kokoro runs in fp32, its only pinned model, while NeuTTS runs Q8_0 and Phonon on Android its Q8 model.
 - "Heard" assumes an app that starts playing at once. Where an engine then has to wait (longest wait in playback), a
   real app would hold back its start, so that engine's "heard" is optimistic.

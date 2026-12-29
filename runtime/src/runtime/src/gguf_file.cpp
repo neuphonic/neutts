@@ -445,9 +445,10 @@ int GgufFile::use_kleidiai(const std::vector<ggml_tensor *> & mats, std::string 
                                      nullptr, true};
         ggml_context * cc = be ? ggml_init(cp) : nullptr;
         ggml_backend_buffer_t cb = nullptr;
+        ggml_cgraph * gf = nullptr;
         std::vector<ggml_tensor *> xs(n_t), ys(n_t);
         if (cc) {
-            ggml_cgraph * gf = ggml_new_graph_custom(cc, 2 * n_t + 8, false);
+            gf = ggml_new_graph_custom(cc, 2 * n_t + 8, false);
             for (size_t i = 0; i < n_t; ++i) {
                 xs[i] = ggml_new_tensor_2d(cc, GGML_TYPE_F32, take[i]->ne[0], 2);
                 ys[i] = ggml_mul_mat(cc, take[i], xs[i]);
@@ -465,10 +466,15 @@ int GgufFile::use_kleidiai(const std::vector<ggml_tensor *> & mats, std::string 
                     }
                     ggml_backend_tensor_set(xs[i], v.data(), 0, v.size() * sizeof(float));
                 }
-                ran = ggml_backend_graph_compute(be, gf) == GGML_STATUS_SUCCESS;
             }
         }
-        if (ran) {
+        const auto set_n_threads = (ggml_backend_set_n_threads_t) ggml_backend_reg_get_proc_address(
+            reg, "ggml_backend_set_n_threads");
+        for (const int threads : {1, 4}) {
+            if (!cb || (ran && std::isnan(worst))) break;
+            if (set_n_threads) set_n_threads(be, threads);
+            ran = ggml_backend_graph_compute(be, gf) == GGML_STATUS_SUCCESS;
+            if (!ran) break;
             const ggml_type_traits * q8 = ggml_get_type_traits(GGML_TYPE_Q8_0);
             std::vector<float> x, y, w;
             for (size_t i = 0; i < n_t; ++i) {

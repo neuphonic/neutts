@@ -22,6 +22,14 @@ let backbone = models.appendingPathComponent("neutts-backbone-q8_0.gguf").path
 let decoder = models.appendingPathComponent("neutts-decoder-q8_0.gguf").path
 ```
 
+Two calls can make speech start sooner. `neutts_model_prepare(model)`, when you know that speech is coming, wakes the Neural Engine after a quiet spell. For a long text, `neutts_synthesize_stream_ex` with `sentences = 1` makes it sentence by sentence:
+
+```swift
+var options = neutts_stream_options_default()
+options.sentences = 1
+_ = neutts_synthesize_stream_ex(model, voice, text, "en", 0, &options, onAudio, nil, nil, user, nil)   // onAudio and user as for neutts_synthesize_stream
+```
+
 ## Downloaded by the app
 
 Put the folder `get_models.sh` made on your own server, with its `SHA256SUMS`, if the model's licence lets you:

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 R = Path(sys.argv[1])
-ENGINES = [("neutts", "NeuTTS Mini 1"), ("phonon", "Phonon 40M multilingual"), ("kokoro", "Kokoro-82M (fp32, not streaming)")]
+ENGINES = [("neutts", "NeuTTS Mini 1"), ("phonon", "Phonon 40M multilingual"), ("kokoro", "Kokoro-82M (fp32, whole clauses)")]
 NUMBERS = [("first_speech_ms", "first speech heard", "ms", 0), ("speech_ready_ms", "first speech ready", "ms", 0),
            ("ttfa_ms", "first audio", "ms", 0), ("rtf", "real-time factor", "", 3), ("peak_mb", "peak memory", "MB", 0)]
 EXTRA = [("stall_ms", "longest wait in playback", "ms", 0), ("cpu_per_wall", "CPU cores busy", "", 1),

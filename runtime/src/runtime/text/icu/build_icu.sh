@@ -117,7 +117,7 @@ build() {  # name prefix configure-args...
 
 host_build() {  # the host build: a usable ICU of its own, and the tools cross builds borrow
   local name=$HOST_TARGET-$VARIANT
-  CC=${CC:-clang} CXX=${CXX:-clang++} CFLAGS="$OPT" CXXFLAGS="$OPT" \
+  CC=${CC:-cc} CXX=${CXX:-c++} CFLAGS="$OPT" CXXFLAGS="$OPT" \
     build "$name" "$WORK/$name"
 }
 

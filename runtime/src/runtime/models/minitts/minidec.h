@@ -48,6 +48,7 @@ public:
     std::shared_ptr<CoreMLSeanet> load_coreml(const std::string & base, std::string * why = nullptr, bool later = false) const;
     void attach_coreml(std::shared_ptr<CoreMLSeanet> cm) { coreml_ = std::move(cm); }
     bool coreml_on() const { return coreml_ != nullptr; }
+    bool on_neural_engine() const;
 
     bool coreml_wake();
     std::shared_ptr<CoreMLSeanet> coreml() const { return coreml_; }

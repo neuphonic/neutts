@@ -1,6 +1,7 @@
 #include "neurun/backend.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -8,7 +9,6 @@
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
-#include <cstdio>
 #include <cstring>
 #endif
 
@@ -85,13 +85,32 @@ const Cores & cores() {
 
 int usable_cpus() {
     cpu_set_t set;
-    if (sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0) return CPU_COUNT(&set);
-    return (int) std::thread::hardware_concurrency();
+    int n = (int) std::thread::hardware_concurrency();
+    if (sched_getaffinity(0, sizeof set, &set) == 0 && CPU_COUNT(&set) > 0) n = CPU_COUNT(&set);
+    const int quota = cpu_quota();
+    return quota > 0 ? std::min(n, quota) : n;
 }
 #endif
 }
 
 int performance_cores() { return cores().fast; }
+
+int cpu_quota(const char * cgroup) {
+    const auto read = [&](const char * name, const char * format, long long * a, long long * b) {
+        std::FILE * f = std::fopen((std::string(cgroup) + "/" + name).c_str(), "r");
+        if (!f) return 0;
+        const int n = std::fscanf(f, format, a, b);
+        std::fclose(f);
+        return n;
+    };
+    long long quota = 0, period = 0, unused = 0;
+
+    if (read("cpu.max", "%lld %lld", &quota, &period) != 2 &&
+        (read("cpu/cpu.cfs_quota_us", "%lld", &quota, &unused) != 1 ||
+         read("cpu/cpu.cfs_period_us", "%lld", &period, &unused) != 1))
+        return 0;
+    return quota > 0 && period > 0 ? (int) std::min((quota + period - 1) / period, 1LL << 20) : 0;
+}
 
 int default_threads() {
 

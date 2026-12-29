@@ -221,6 +221,13 @@ std::vector<std::string> word_texts(const std::vector<std::string> & units) {
     return out;
 }
 
+void plan(mtts_plan_fn on_plan, const std::vector<std::string> & texts, void * user) {
+    if (!on_plan) return;
+    std::vector<const char *> t;
+    for (const std::string & w : texts) t.push_back(w.c_str());
+    on_plan((int) t.size(), t.data(), user);
+}
+
 void fill_result(mtts_result & res, minitts::Result & r, const Request & q, int frame_dim, size_t cut, int sr) {
     const double cut_s = cut / (double) sr;
     std::vector<std::string> texts = word_texts(q.units);
@@ -250,7 +257,7 @@ public:
         : e_(e), gen_(*e.gen), dec_(*e.dec), fn_(fn), user_(user), t0_(t0), X_(e.model->hp.xdim),
           spf_(e.dec->samples_per_frame()), sr_(e.dec->sample_rate()), mf_(p.max_frames),
           first_(o.first_chunk_frames > 0 ? o.first_chunk_frames : 1), chunk_(o.chunk_frames > 0 ? o.chunk_frames : e.chunk),
-          overlap_(o.overlap != 0),
+          overlap_(o.overlap < 0 ? e.model->steps_on_sme : o.overlap != 0),
           after_(o.gen_threads_after_first < 0 ? (e.model->steps_on_sme ? 1 : 0) : o.gen_threads_after_first),
           voice_(v), warm_(v.warm), st_(v.warm),
           audio_(new float[(size_t) std::max(1, mf_) * spf_]), wfn_(on_word), word0_(word0), at_(at) {
@@ -597,7 +604,7 @@ struct Requesting {
 void warm_from_now(mtts_engine & e, bool now) {
     {
         std::lock_guard<std::mutex> lk(e.warm_mu);
-        if ((!now && e.keep_warm_ms <= 0) || !(e.gen->coreml_on() || e.dec->coreml_on())) return;
+        if ((!now && e.keep_warm_ms <= 0) || e.coreml.load() != MTTS_COREML_IN_USE) return;
         const auto t = clk::now();
         e.warm_until = std::max(e.warm_until, t + std::chrono::milliseconds(std::max(0, e.keep_warm_ms)));
         if (now) {
@@ -616,7 +623,7 @@ void warm_from_now(mtts_engine & e, bool now) {
     e.warm_cv.notify_all();
 }
 
-std::vector<std::string> split_sentences(const std::string & text) {
+std::vector<std::string> split_sentences(const std::string & text, bool keep_marks = false) {
     static const char * const closers[] = {"\"", "'", ")", "]", "}", "\xc2\xbb", "\xe2\x80\x9d", "\xe2\x80\x99",
                                            "\xe3\x80\x8d", "\xe3\x80\x8f", "\xef\xbc\x89"};
     static const char * const ends[] = {".", "!", "?", "\xe2\x80\xa6", "\xe3\x80\x82", "\xef\xbc\x81", "\xef\xbc\x9f"};
@@ -627,6 +634,10 @@ std::vector<std::string> split_sentences(const std::string & text) {
     std::vector<std::string> out;
     std::string cur;
     for (const std::string & u : minitts::whitespace_units(text)) {
+        if (keep_marks && cur.empty() && !out.empty() && minitts::is_nonspeech(u)) {
+            out.back() += " " + u;
+            continue;
+        }
         cur += (cur.empty() ? "" : " ") + u;
         size_t n = u.size();
         for (bool more = true; more;) {
@@ -830,7 +841,8 @@ void synthesize_parts(mtts_engine & e, const mtts_voice & v, const std::vector<s
 
 void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<std::string> & parts,
                       const char * language, uint64_t seed, const mtts_stream_options & o, mtts_audio_fn on_audio,
-                      mtts_word_fn on_word, void * user, std::unique_ptr<mtts_result> & res, int budget) {
+                      mtts_plan_fn on_plan, mtts_word_fn on_word, void * user, std::unique_ptr<mtts_result> & res,
+                      int budget) {
     const minitts::Model & model = *e.model;
     minitts::Generator & gen = *e.gen;
     const auto t0 = clk::now();
@@ -851,6 +863,16 @@ void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<s
     while (k0 < parts.size() && !request(k0)) ++k0;
     if (k0 == parts.size()) throw Error(MTTS_ERR_INVALID_ARG, "the text has no word to speak");
     const auto t1 = clk::now();
+    if (on_plan) {
+        std::vector<std::string> texts;
+        for (const std::string & part : parts) {
+            const std::vector<std::string> units = minitts::whitespace_units(minitts::quote_map(part));
+            if (std::all_of(units.begin(), units.end(), [](const std::string & u) { return minitts::is_nonspeech(u); }))
+                continue;
+            for (std::string & w : word_texts(units)) texts.push_back(std::move(w));
+        }
+        plan(on_plan, texts, user);
+    }
     struct Drop {
         minitts::Generator & g;
         ~Drop() { g.drop_next(); }
@@ -885,7 +907,8 @@ void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<s
         append_part(*res, one, sr, first);
         first = false;
         prefill_ms += r.prefill_ms;
-        if (s.stopped()) break;
+
+        if (s.stopped() || (budget <= 0 && !r.eos)) break;
     }
     m.tokenize_ms = ms(t0, t1);
     m.prefill_ms = prefill_ms;
@@ -1347,6 +1370,14 @@ mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mtts_voice 
                                          const char * language, uint64_t seed, const mtts_stream_options * options,
                                          mtts_audio_fn on_audio, mtts_word_fn on_word, void * user,
                                          mtts_result ** out_result) {
+    return mtts_synthesize_stream_plan(engine, voice, text, language, seed, options, on_audio, nullptr, on_word, user,
+                                       out_result);
+}
+
+mtts_status mtts_synthesize_stream_plan(mtts_engine * engine, const mtts_voice * voice, const char * text,
+                                        const char * language, uint64_t seed, const mtts_stream_options * options,
+                                        mtts_audio_fn on_audio, mtts_plan_fn on_plan, mtts_word_fn on_word,
+                                        void * user, mtts_result ** out_result) {
     if (!out_result) return fail(MTTS_ERR_INVALID_ARG, "out_result is NULL");
     *out_result = nullptr;
     if (!engine || !voice) return fail(MTTS_ERR_INVALID_ARG, "engine or voice is NULL");
@@ -1358,11 +1389,11 @@ mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mtts_voice 
     const mtts_stream_options o = options ? *options : mtts_stream_options_default();
     std::unique_ptr<mtts_result> res;
     if (o.sentences > 0) {
-        const std::vector<std::string> parts = split_sentences(text);
+        const std::vector<std::string> parts = split_sentences(text, true);
         if (parts.size() > 1) {
             const mtts_status st = guarded(MTTS_ERR_INTERNAL, [&] {
                 std::lock_guard<std::mutex> lock(engine->mu);
-                stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_word, user, res, 0);
+                stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_plan, on_word, user, res, 0);
             });
             warm_from_now(*engine, false);
             if (st == MTTS_OK) *out_result = res.release();
@@ -1377,10 +1408,11 @@ mtts_status mtts_synthesize_stream_words(mtts_engine * engine, const mtts_voice 
         const Request q = make_request(*engine, *voice, text, language);
         const auto t1 = clk::now();
         if (const std::vector<std::string> parts = long_text_parts(*engine, *voice, q, text, language); parts.size() > 1) {
-            stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_word, user, res,
+            stream_sentences(*engine, *voice, parts, language, seed, o, on_audio, on_plan, on_word, user, res,
                              model.settings.max_frames_cap);
             return;
         }
+        plan(on_plan, word_texts(q.units), user);
         Streamer s(*engine, *voice, q.p, o, on_audio, user, t0, on_word);
         minitts::NativeDraws draws(seed);
         minitts::Result r = gen.generate(q.p, voice->voice, draws, false, nullptr, 0, &s);
@@ -1463,5 +1495,12 @@ mtts_status mtts_engine_set_generate_pause(mtts_engine * engine, int generate) {
         set_pause(*engine);
     });
 }
+
+#if defined(__APPLE__)
+
+int mtts_engine_decoder_coreml(const mtts_engine * engine) {
+    return engine && engine->coreml.load() == MTTS_COREML_IN_USE && engine->dec->on_neural_engine();
+}
+#endif
 
 }
