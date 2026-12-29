@@ -15,6 +15,16 @@ python -m examples.basic_example_mini \
 
 Add `--stream` to make the audio in pieces, or `--backbone` with a folder that holds the model's files.
 
+#### In a window
+
+A small web UI for the same model: type a script, or import a Markdown file, and hear it while it is made, with each word marked as it is spoken. It also clones voices, and saves recordings as WAV files with captions. It needs nothing beyond `pip install neutts`, and answers only on your own computer.
+
+```bash
+python -m examples.web_ui
+```
+
+It opens in a window of its own with Edge or Chrome, or else in your browser. Without the model, it helps you download it. Recordings and voices are kept in `examples/web_ui/data`, or in the folder you give with `--data`.
+
 ### GGUF Backbones
 
 To run the model with `llama-cpp-python` in GGUF format, select a GGUF backbone when initializing the example script.

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuTTS Studio</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="studio">
+  <section class="desk" aria-label="Script">
+    <header class="bar">
+      <h1>NeuTTS Studio</h1>
+      <span id="count" class="quiet"></span>
+      <button id="import" class="plain" title="Or drop the file on the page">Import MD file</button>
+      <input type="file" id="import-file" accept=".md,.markdown,.txt" hidden>
+      <label class="switch" title="Each sentence is spoken as soon as you finish it">
+        <input type="checkbox" id="live"><span class="track"></span>Speak while I type
+      </label>
+    </header>
+    <div class="sheet">
+      <div id="marks" aria-hidden="true"></div>
+      <textarea id="script" spellcheck="false" aria-label="Script"
+        placeholder="Type or paste your script here, then press Speak."></textarea>
+    </div>
+  </section>
+
+  <aside>
+    <section>
+      <label class="field" for="language">Language</label>
+      <select id="language"></select>
+      <div id="voices" role="radiogroup" aria-label="Voice"></div>
+      <button id="clone-open" class="plain">Clone a voice</button>
+      <label class="field" for="pause">Pause between sentences <output id="pause-value"></output></label>
+      <input type="range" id="pause" min="0" max="1.5" step="0.05">
+    </section>
+    <section class="takes">
+      <h2>Recordings</h2>
+      <ul id="takes"></ul>
+      <p id="no-takes" class="quiet">Everything you generate is saved here as a WAV file.</p>
+    </section>
+  </aside>
+
+  <footer>
+    <button id="speak">Speak</button>
+    <button id="hold" class="round" aria-label="Pause" disabled>
+      <svg viewBox="0 0 24 24" width="22" height="22"><path class="i-pause" d="M7 5h3.5v14H7zM13.500 5H17v14h-3.500z"/><path class="i-play" d="M8 5v14l11-7z"/></svg>
+    </button>
+    <canvas id="wave" aria-label="Waveform. Click to jump"></canvas>
+    <div class="clock"><span id="time">0:00</span><span id="first" class="quiet"></span></div>
+  </footer>
+</main>
+
+<div id="message" role="status" aria-live="polite" hidden></div>
+
+<dialog id="setup">
+  <form method="dialog">
+    <h2>Get the voice model</h2>
+    <p>NeuTTS Mini 1 is free, but Neuphonic asks everyone to download it with their own Hugging Face account. You do this once. After that the app works offline.</p>
+    <ol>
+      <li><div><b>Accept the model's terms</b><span>Sign in to Hugging Face and agree on the model's page.</span></div>
+        <button type="button" class="plain" data-page="terms">Open model page</button></li>
+      <li><div><b>Create a token</b><span>Choose the "Read" type, give it any name, and copy it.</span></div>
+        <button type="button" class="plain" data-page="tokens">Open tokens page</button></li>
+      <li><div><label for="token"><b>Paste the token</b></label><span>It is used for this download only, and isn't saved.</span>
+        <input type="password" id="token" autocomplete="off" placeholder="hf_…"></div></li>
+    </ol>
+    <label class="check"><input type="checkbox" id="japanese"> Add Japanese (107 MB more)</label>
+    <p id="setup-error" class="error" hidden></p>
+    <div id="progress" hidden><div></div><span></span></div>
+    <div class="actions">
+      <button type="button" id="setup-close" class="plain" hidden>Close</button>
+      <button type="button" id="download" class="main">Download model (130 MB)</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="clone">
+  <form method="dialog">
+    <h2>Clone a voice</h2>
+    <p>Record or choose 5 to 8 seconds of one person speaking, somewhere quiet. It stays on this computer.</p>
+    <div class="two">
+      <label>Name<input id="clone-name" maxlength="40" placeholder="My voice"></label>
+      <label>Language of the recording<select id="clone-language"></select></label>
+    </div>
+    <label>Words in the recording, exactly as spoken<textarea id="clone-text" rows="3"></textarea></label>
+    <div class="record">
+      <button type="button" id="record">Record</button>
+      <button type="button" id="choose" class="plain">Choose a file</button>
+      <input type="file" id="clone-file" accept="audio/*,video/mp4" hidden>
+      <canvas id="level" width="180" height="32" hidden></canvas>
+      <audio id="clone-play" controls hidden></audio>
+      <span id="clone-info" class="quiet"></span>
+    </div>
+    <label class="check"><input type="checkbox" id="consent"> This is my voice, or the speaker gave me permission</label>
+    <p id="clone-error" class="error" hidden></p>
+    <div class="actions">
+      <button type="button" id="clone-close" class="plain">Cancel</button>
+      <button type="button" id="clone-make" class="main" disabled>Make voice</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js" type="module"></script>
+</body>
+</html>
