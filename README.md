@@ -52,7 +52,7 @@ This needs Python 3.10 or newer. The install takes about 140 MB on Linux, with n
 
 ### Accuracy
 
-Across its nine languages, NeuTTS Mini 1 makes the fewest errors of all the models that the Open TTS Leaderboard ranks in all nine. It has 48 million parameters; the next smallest has 120 million.
+Across its nine languages, NeuTTS Mini 1 makes the fewest errors of all the models that the Open TTS Leaderboard ranks in all nine (23 December 2026). It has 48 million parameters; the next smallest has 120 million.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/neuphonic/neutts/main/assets/leaderboard-built-in-dark.svg">
@@ -63,7 +63,7 @@ Across its nine languages, NeuTTS Mini 1 makes the fewest errors of all the mode
   <img alt="Scatter chart of average error over nine languages against model size, with voice cloning. NeuTTS Mini 1 has the lowest error (1.94%) and the fewest parameters of the 11 models; the next is OmniVoice with 1.99%." src="https://raw.githubusercontent.com/neuphonic/neutts/main/assets/leaderboard-cloning-light.svg" width="410">
 </picture>
 
-<sub>Average error over the nine languages against model size, 23 December 2026: 12 models with built-in voices, 11 with voice cloning. Error is the share of words that a speech recogniser hears wrongly, or of characters in Chinese, Japanese and Korean. In English alone, NeuTTS Mini 1 is first of 57 models with built-in voices (1.07%).</sub>
+Error is the share of words that a speech recogniser hears wrongly, or of characters in Chinese, Japanese and Korean. In English alone, NeuTTS Mini 1 is first of 57 models with built-in voices (1.07%).
 
 ### Speed on Android phones
 
@@ -76,9 +76,11 @@ Across 43 Android phones, speech is heard after a median of **47 ms** with NeuTT
 
 **Time to first speech heard** runs from the request until the listener hears speech, in an app that plays the audio as it arrives. **Real-time factor** is the time taken to make the speech divided by its length: at 0.095, ten seconds of speech take about one second.
 
-<sub>Five short English sentences per phone, December 2026. NeuTTS Mini 1 ran at its default threads, Phonon 40M at two, as in Gradium's Android guide, and Kokoro-82M at two. NeuTTS and Phonon ran as 8-bit models. Kokoro ran in full precision and makes each sentence or clause whole, so its first speech comes when one is finished. NeuTTS Mini 1 was measured with an earlier, larger audio decoder. [How we measure](https://github.com/neuphonic/neutts/blob/main/runtime/bench/device/README.md)</sub>
+Each phone spoke five short English sentences. NeuTTS and Phonon ran as 8-bit models. Kokoro ran in full precision and makes each sentence or clause whole, so its first speech comes when one is finished. NeuTTS Mini 1 was measured with an earlier, larger audio decoder. [How we measure](https://github.com/neuphonic/neutts/blob/main/runtime/bench/device/README.md)
 
 ### Choose a runtime
+
+NeuTTS Mini 1 runs in all of these:
 
 | You want to… | Use | Works on |
 |---|---|---|
@@ -142,7 +144,7 @@ Languages: `en`, `fr`, `de`, `es`, `pt`, `it`, `ko`, `zh`, `ja`.
 | Chinese | `wei` (male), `lin` (female), `jun` (male) |
 | Japanese | `haruka` (female), `ren` (male) |
 
-Pair a voice, built-in or cloned, with text in its own language. It can speak the others too, but less reliably. [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) says where each recording comes from. The other voices of version 2.0 still work in this version, with a warning that names their replacement.
+Pair a voice, built-in or cloned, with text in its own language. It can speak the others too, but less reliably. [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) says where each recording comes from. The other voices of version 2.0 still work, with a warning that names their replacement.
 
 The first Japanese text also downloads a dictionary (107 MB).
 
@@ -252,7 +254,7 @@ wav = tts.infer("I can't believe it's finally here!", speaker="emily", emotion="
 sf.write("speech.wav", wav, 24000)
 ```
 
-To stream it, see the [examples](https://github.com/neuphonic/neutts/blob/main/examples/README.md#emotional-tts-neutts-2e).
+To stream it with llama.cpp and its GGUF files, see the [examples](https://github.com/neuphonic/neutts/blob/main/examples/README.md#emotional-tts-neutts-2e).
 
 ## FAQ
 
