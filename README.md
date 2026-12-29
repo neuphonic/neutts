@@ -2,7 +2,7 @@
 
 **Text to speech that runs on your own device.** NeuTTS is a family of small speech models from [Neuphonic](https://neuphonic.com), with the code to run them in Python, Swift, Android and C.
 
-**Introducing NeuTTS Mini 1**, our newest model: fast, multilingual speech that runs on your device. It speaks nine languages from an 80 MB download, needs no GPU, and runs on phones, laptops and servers. It streams, clones a voice from a few seconds of audio, and times every word.
+**Introducing NeuTTS Mini 1**, our newest model: fast, multilingual speech that runs on your device. It speaks nine languages from an 80 MB download, needs no GPU, and runs on phones, laptops and servers. It supports streaming, clones a voice from a few seconds of audio, and times every word.
 
 **NeuTTS Mini 1:** **[Hear it in your browser](https://huggingface.co/spaces/neuphonic/neutts-mini-1)** · [Model](https://huggingface.co/neuphonic/neutts-mini-1) · [PyPI](https://pypi.org/project/neutts/) · [Website](https://neuphonic.com/models/neutts-mini-1)
 
