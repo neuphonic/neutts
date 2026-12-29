@@ -633,7 +633,7 @@ void price_ranges(Text & t, int l) {
         end(u"(?![0-9%\\p{Latin}]|[.,/][0-9]|\\s?[-–]\\s?[0-9$€£¥]|\\s*=|\\s?(?:million|billion|trillion|thousand)\\b)");
     static const Regex both_before(begin + sign + u"\\s?" + amount + suffix + u"(" + dash + u")" + u"\\1\\s?" + amount + suffix + end),
         both_after(u"(?<![\\p{Latin}0-9.,/$€£¥-]|[$€£¥]\\s)" + amount + u"\\s?([$€£]|円|元|원|달러|ドル)" + dash + amount + u"\\s?\\2(?!\\s*=)"),
-        one_before(begin + sign + u"(\\s?)" + amount + suffix + u"[-–]" + amount + suffix + u"(?!\\s?[$€£%])" + end),
+        one_before(begin + u"(?<![0-9]\\s(?=[A-Z]{0,2}[$€£¥￥₩]\\s))" + sign + u"(\\s?)" + amount + suffix + u"[-–]" + amount + suffix + u"(?!\\s?[$€£%])" + end),
         one_after(u"(?<![\\p{Latin}0-9.,/$€£¥-]|[$€£¥]\\s)" + amount + u"[-–]" + amount + u"(\\s?[$€£])(?![0-9]|\\s*=)");
     const auto less = [](const Text & a, const Text & b) {
         const Text x = read_number(a).whole, y = read_number(b).whole;
@@ -749,7 +749,7 @@ void plain_letters(Text & t, int l) {
         {u'þ', u"th"}, {u'Þ', u"Th"}, {u'ß', u"ss"}, {u'ẞ', u"SS"}, {u'æ', u"ae"}, {u'Æ', u"Ae"}, {u'œ', u"oe"}, {u'Œ', u"Oe"},
         {u'ı', u"i"}, {u'ħ', u"h"}, {u'Ħ', u"H"}, {u'ŋ', u"ng"}, {u'Ŋ', u"Ng"}, {u'ŧ', u"t"}, {u'Ŧ', u"T"}, {u'ə', u"e"}, {u'Ə', u"E"}};
     if (l == IT) return;   // its normaliser keeps them
-    // The normaliser reads ß, æ and œ itself. ł and ı keep the reading the published benchmark results were made with.
+    // Letters passed to the normaliser as they are.
     const Text kept = l == DE ? u"ßẞłı" : l == FR ? u"æÆœŒł" : u"";
     Text out;
     int32_t from = 0;

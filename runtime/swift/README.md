@@ -95,6 +95,14 @@ speaker.speak("Hello from my iPhone.")
 
 The Neural Engine is used on iPhones from 2021 and Macs from 2022, with iOS 17 or macOS 14 (iOS 18 or macOS 15 for all of it). The first time the app runs, the device prepares the Neural Engine's files in the background while the processor speaks.
 
+Two calls can make speech start sooner. `neutts_model_prepare(model)`, when you know that speech is coming, wakes the Neural Engine after a quiet spell. For a long text, `neutts_synthesize_stream_ex` with `sentences = 1` makes it sentence by sentence:
+
+```swift
+var options = neutts_stream_options_default()
+options.sentences = 1
+_ = neutts_synthesize_stream_ex(model, voice, text, "en", 0, &options, onAudio, nil, nil, user, nil)   // onAudio and user as in speak()
+```
+
 ## Downloaded by the app
 
 Put the folder `get_models.sh` made on your own server, with its `SHA256SUMS`, if the model's licence lets you:

@@ -604,7 +604,7 @@ struct Requesting {
 void warm_from_now(mtts_engine & e, bool now) {
     {
         std::lock_guard<std::mutex> lk(e.warm_mu);
-        if ((!now && e.keep_warm_ms <= 0) || !(e.gen->coreml_on() || e.dec->coreml_on())) return;
+        if ((!now && e.keep_warm_ms <= 0) || e.coreml.load() != MTTS_COREML_IN_USE) return;
         const auto t = clk::now();
         e.warm_until = std::max(e.warm_until, t + std::chrono::milliseconds(std::max(0, e.keep_warm_ms)));
         if (now) {
@@ -623,7 +623,7 @@ void warm_from_now(mtts_engine & e, bool now) {
     e.warm_cv.notify_all();
 }
 
-std::vector<std::string> split_sentences(const std::string & text) {
+std::vector<std::string> split_sentences(const std::string & text, bool keep_marks = false) {
     static const char * const closers[] = {"\"", "'", ")", "]", "}", "\xc2\xbb", "\xe2\x80\x9d", "\xe2\x80\x99",
                                            "\xe3\x80\x8d", "\xe3\x80\x8f", "\xef\xbc\x89"};
     static const char * const ends[] = {".", "!", "?", "\xe2\x80\xa6", "\xe3\x80\x82", "\xef\xbc\x81", "\xef\xbc\x9f"};
@@ -634,6 +634,10 @@ std::vector<std::string> split_sentences(const std::string & text) {
     std::vector<std::string> out;
     std::string cur;
     for (const std::string & u : minitts::whitespace_units(text)) {
+        if (keep_marks && cur.empty() && !out.empty() && minitts::is_nonspeech(u)) {
+            out.back() += " " + u;
+            continue;
+        }
         cur += (cur.empty() ? "" : " ") + u;
         size_t n = u.size();
         for (bool more = true; more;) {
@@ -903,7 +907,8 @@ void stream_sentences(mtts_engine & e, const mtts_voice & v, const std::vector<s
         append_part(*res, one, sr, first);
         first = false;
         prefill_ms += r.prefill_ms;
-        if (s.stopped()) break;
+
+        if (s.stopped() || (budget <= 0 && !r.eos)) break;
     }
     m.tokenize_ms = ms(t0, t1);
     m.prefill_ms = prefill_ms;
@@ -1384,7 +1389,7 @@ mtts_status mtts_synthesize_stream_plan(mtts_engine * engine, const mtts_voice *
     const mtts_stream_options o = options ? *options : mtts_stream_options_default();
     std::unique_ptr<mtts_result> res;
     if (o.sentences > 0) {
-        const std::vector<std::string> parts = split_sentences(text);
+        const std::vector<std::string> parts = split_sentences(text, true);
         if (parts.size() > 1) {
             const mtts_status st = guarded(MTTS_ERR_INTERNAL, [&] {
                 std::lock_guard<std::mutex> lock(engine->mu);
@@ -1490,5 +1495,12 @@ mtts_status mtts_engine_set_generate_pause(mtts_engine * engine, int generate) {
         set_pause(*engine);
     });
 }
+
+#if defined(__APPLE__)
+
+int mtts_engine_decoder_coreml(const mtts_engine * engine) {
+    return engine && engine->coreml.load() == MTTS_COREML_IN_USE && engine->dec->on_neural_engine();
+}
+#endif
 
 }

@@ -9,10 +9,10 @@
 # tier the phone supports, read from the kernel (HWCAP):
 #   baseline  armv8-a                   any arm64 phone
 #   a11       armv8.2-a+fp16            half-precision arithmetic
-#   a13       armv8.2-a+fp16+dotprod    the int8 dot product too, with Arm's KleidiAI kernels for the int8 products
-#                                       where the CPU has i8mm (checked at run time; its SME kernels are off)
-# KleidiAI's source is downloaded, and checked against its checksum, on each build. On a CPU with i8mm it makes the first
-# audio sooner and takes about 48 MB more memory; NEUTTS_KLEIDIAI=OFF in this script's environment leaves it out.
+#   a13       armv8.2-a+fp16+dotprod    the int8 dot product too, with Arm's KleidiAI kernels for the int8 products (the
+#                                       newest the CPU supports of dotprod, i8mm, SVE and SME, picked at run time)
+# KleidiAI's source is downloaded, and checked against its checksum, on each build. It takes about 47 MB more memory on
+# phones, and about 91 MB on phones with SME; NEUTTS_KLEIDIAI=OFF in this script's environment leaves it out.
 # NEUTTS_CPU_TIER=<tier> in the environment forces a tier the CPU supports, for testing. Other ABIs get one copy, for
 # the NDK's default CPU.
 #

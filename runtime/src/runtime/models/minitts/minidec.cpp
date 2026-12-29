@@ -42,6 +42,7 @@ struct CoreMLSeanet {
     std::vector<float> audio;
     std::string prefix;
     neurun::CoreMLModel::Units units = neurun::CoreMLModel::Units::ane;
+    bool all_ane = false;
 };
 
 Decoder::~Decoder() = default;
@@ -445,6 +446,7 @@ std::shared_ptr<CoreMLSeanet> Decoder::load_coreml(const std::string & base, std
         cm->nets.push_back(std::move(one));
         cm->prefix = prefix;
         cm->units = units;
+        cm->all_ane = by_plan && off == 0;
         return 1;
     };
     std::string w, ops;
@@ -559,6 +561,8 @@ void Decoder::add_coreml(CoreMLSeanet & cm, CoreMLSeanet & more) {
         cm.audio.resize(af * (size_t) nt, 0.0f);
     }
 }
+
+bool Decoder::on_neural_engine() const { return coreml_ && coreml_->all_ane; }
 
 bool Decoder::coreml_wake() {
     if (!coreml_) return false;

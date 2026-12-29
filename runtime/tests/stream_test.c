@@ -1,6 +1,8 @@
 // stream_test.c - a stream against the one-shot call on the CPU: the same audio, bit for bit, the same word timings,
-// callbacks on the calling thread only, and a callback that stops the stream. Built with
-// -DCMAKE_CXX_FLAGS=-DNEUTTS_DECODER_THREAD=1 it checks the streams of iPhones with SME2, whose decoder has a thread.
+// callbacks on the calling thread only, and a callback that stops the stream. Then neutts_synthesize_stream_ex: with
+// the default options the same stream, sentence by sentence the audio of one call for each sentence. Built with
+// -DCMAKE_CXX_FLAGS=-DNEUTTS_DECODER_THREAD=1 it checks the streams whose decoder has a thread (iPhones decoding on the
+// Neural Engine).
 //
 //   neutts-stream-test <backbone.gguf> <decoder.gguf> <stock voice.mtv> <voice transcript .txt> <data dir>
 #include "neutts.h"
@@ -77,6 +79,42 @@ static void check(neutts_model * m, neutts_voice * v, const char * text, heard *
     neutts_audio_free(once);
 }
 
+static void check_options(neutts_model * m, neutts_voice * v, const char * first, const char * second, heard * h) {
+    neutts_audio *        once[2] = {NULL, NULL}, *all = NULL;
+    char                  text[400];
+    const float *         want[2];
+    size_t                n[2] = {0, 0};
+    neutts_stream_options o    = neutts_stream_options_default();
+    CHECK(neutts_model_prepare(m) == NEUTTS_OK, "%s", neutts_last_error());
+    CHECK(neutts_synthesize(m, v, first, "en", 1, &once[0]) == NEUTTS_OK, "%s", neutts_last_error());
+    CHECK(neutts_synthesize(m, v, second, "en", 1, &once[1]) == NEUTTS_OK, "%s", neutts_last_error());
+    for (int i = 0; i < 2; i++) want[i] = neutts_audio_samples(once[i], &n[i]);
+
+    for (int defaults = 0; defaults <= 1; defaults++) {
+        h->n = 0, h->chunks = h->words = h->stop_after = 0;
+        CHECK(neutts_synthesize_stream_ex(m, v, second, "en", 1, defaults ? &o : NULL, on_audio, NULL, on_word, h, NULL) == NEUTTS_OK,
+              "%s", neutts_last_error());
+        CHECK(h->n == n[1] && memcmp(h->samples, want[1], n[1] * sizeof *want[1]) == 0, "the default options change the audio");
+    }
+
+    o.sentences = 1;
+    h->n = 0, h->chunks = h->words = h->stop_after = 0;
+    snprintf(text, sizeof text, "%s %s", first, second);
+    CHECK(neutts_synthesize_stream_ex(m, v, text, "en", 1, &o, on_audio, NULL, on_word, h, &all) == NEUTTS_OK, "%s", neutts_last_error());
+    CHECK(h->n == n[0] + n[1] && memcmp(h->samples, want[0], n[0] * sizeof *want[0]) == 0 &&
+              memcmp(h->samples + n[0], want[1], n[1] * sizeof *want[1]) == 0,
+          "sentence by sentence, the audio isn't each sentence's own");
+    CHECK(h->words == neutts_audio_word_count(once[0]) + neutts_audio_word_count(once[1]), "%d words", h->words);
+    for (int i = 1; i < h->words && i < MAX_WORDS; i++) CHECK(h->start[i] >= h->end[i - 1] - 1e-9, "word %d starts too early", i);
+    size_t begin = 0, end = 0;
+    CHECK(neutts_audio_word_source(m, all, neutts_audio_word_count(once[0]), &begin, &end) == NEUTTS_OK && begin == strlen(first) + 1,
+          "the second sentence's first word is at byte %zu", begin);
+    CHECK(h->off_thread == 0, "%d callbacks were not on the calling thread", h->off_thread);
+    neutts_audio_free(once[0]);
+    neutts_audio_free(once[1]);
+    neutts_audio_free(all);
+}
+
 int main(int argc, char ** argv) {
     if (argc != 6) {
         fprintf(stderr, "usage: %s <backbone.gguf> <decoder.gguf> <voice.mtv> <transcript.txt> <data dir>\n", argv[0]);
@@ -106,9 +144,11 @@ int main(int argc, char ** argv) {
         }
         check(m, v, "Yes.", &h);
         check(m, v, "The meeting moved to half past three, and tickets cost twelve dollars each.", &h);
+        check_options(m, v, "Yes, it did.", "The meeting moved to half past three.", &h);
         neutts_voice_close(v);
         neutts_model_close(m);
     }
+    CHECK(neutts_model_prepare(NULL) == NEUTTS_ERR_INVALID_ARG, "a NULL model was prepared");
     free(h.samples);
     printf(failures ? "stream test: %d failures\n" : "stream test: ok\n", failures);
     return failures != 0;

@@ -622,6 +622,7 @@ def test_english_dates_paths_and_units_keep_their_reading(tts, text, spoken):
         ("es", "Cuesta $10-$20.", "Cuesta diez dólares a veinte dólares"),
         ("pt", "Custa R$10-R$20.", "custa dez reais a vinte reais"),
         ("it", "Costa 10-20 €.", "Costa dieci a venti euro"),
+        ("de", "Tageskarte 12 € 10–18 Uhr.", "Tageskarte zwölf Euro zehn bis achtzehn Uhr"),
         ("ko", "가격은 $10-$20입니다.", "가격은 십 달러에서 이십 달러입니다"),
         ("zh", "价格是$10-$20。", "jia4 ge2 shi4 shi2 mei3 yuan2 dao4 er4 shi2 mei3 yuan2"),
         ("en", "The USB-C port.", "The U S B C port"),
@@ -694,6 +695,82 @@ def test_streamed_words_as_written_are_the_words_as_written(text):
     assert [w for _, ws in pieces for w in ws] == words
     with pytest.raises(TypeError, match="as_written"):
         tts.infer_stream_with_words(text, as_written=1)
+
+
+@needs_model
+def test_sentences_are_made_one_by_one():
+    tts = NeuTTSMini(MODEL, neural_engine="off", seed=1, watermark=False)
+    parts = ["Is it $5?", "Yes, it is.", "On 1 May, Dr. Smith arrived."]
+    text = " ".join(parts)
+    alone = [tts.infer_with_words(part) for part in parts]
+    wav = np.concatenate([audio for audio, _ in alone])
+    pieces = list(tts.infer_stream_with_words(text, sentences=True))
+    words = [w for _, ws in pieces for w in ws]
+    assert np.array_equal(np.concatenate([chunk for chunk, _ in pieces]), wav)
+    assert np.array_equal(np.concatenate(list(tts.infer_stream(text, sentences=True))), wav)
+    assert not np.array_equal(np.concatenate(list(tts.infer_stream(text))), wav)
+    assert [w.text for w in words] == [w.text for _, ws in alone for w in ws]
+    assert all(text[w.char_start : w.char_end] == w.text for w in words)
+    assert all(a.end <= b.start for a, b in zip(words, words[1:]))
+    spoken = [w for _, ws in tts.infer_stream_with_words(text, as_written=False, sentences=True) for w in ws]
+    assert [w.text for w in spoken] == [
+        w.text for part in parts for w in tts.infer_with_words(part, as_written=False)[1]
+    ]
+    for call in (tts.infer_stream, tts.infer_stream_with_words):
+        with pytest.raises(TypeError, match="sentences"):
+            call(text, sentences=1)
+
+
+@needs_model
+def test_sentences_have_the_30_second_limit_each(tts):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        wav = np.concatenate(list(tts.infer_stream(LONG * 20, sentences=True)))
+    assert len(wav) > 30 * tts.sample_rate
+    chunks = []
+    with pytest.raises(ValueError, match="too long"):
+        for chunk in tts.infer_stream("Yes. " + LONG.replace(".", "") * 30, sentences=True):
+            chunks.append(chunk)
+    assert chunks  # the first sentence's
+
+
+@needs_model
+def test_a_sentence_that_reaches_the_limit_ends_the_stream(tts):
+    text = LONG.replace(".", "") * 16 + "today. Apples cost $5."
+    with pytest.warns(UserWarning, match="30 s limit"):
+        words = [w for _, ws in tts.infer_stream_with_words(text, sentences=True) for w in ws]
+        said = [w.text for _, ws in tts.infer_stream_with_words(text, as_written=False, sentences=True) for w in ws]
+    assert [w.text for w in words] == text.split()
+    assert [w.text for w in words if w.spoken] == said
+    assert said and "Apples" not in said
+
+
+@needs_model
+def test_sentences_keep_a_closing_mark(japanese):
+    text = "「はい。」と言った。"
+    for as_written in (True, False):
+        words = japanese.infer_with_words(text, language="ja", as_written=as_written)[1]
+        pieces = japanese.infer_stream_with_words(
+            text, language="ja", as_written=as_written, sentences=True
+        )
+        assert [w.text for _, ws in pieces for w in ws] == [w.text for w in words]
+
+
+@needs_model
+def test_prepare(tts):
+    wav = tts.infer(TEXT)
+    tts.prepare()
+    assert np.array_equal(tts.infer(TEXT), wav)
+    chunks = tts.infer_stream(TEXT * 5)
+    next(chunks)
+    start = time.perf_counter()
+    tts.prepare()  # returns at once, also while a stream is open
+    assert time.perf_counter() - start < 1
+    chunks.close()
+    closed = NeuTTSMini(MODEL, neural_engine="off")
+    closed.close()
+    with pytest.raises(ValueError, match="closed"):
+        closed.prepare()
 
 
 @needs_model

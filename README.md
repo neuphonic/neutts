@@ -116,10 +116,12 @@ for word in words:
 
 `infer_stream_with_words` streams audio and word times together. Words come back as you wrote them, such as "$5", with their place in your text. Neighbours can come back as one entry, for example a row of numbers such as "1, 2, 3". For the words as the model reads them, add `as_written=False`: numbers written out, Chinese as pinyin, Japanese as kana.
 
+A long text starts sooner with `sentences=True` in `infer_stream` or `infer_stream_with_words`: it is made sentence by sentence, often with shorter pauses between them. On a Mac with an M2 or newer, call `tts.prepare()` when you know that speech is coming: after a quiet spell, it wakes the Neural Engine.
+
 | Option, as in `NeuTTSMini(seed=0)` | What it does |
 |---|---|
 | `language="en-GB"` | Reads numbers, dates and times the British way. The accent comes from the voice. A single call can take `language` too. |
-| `seed=0` | Gives the same audio for the same text and voice, on a newly opened model and the same kind of computer. Without it, each call prints the random seed it used. |
+| `seed=0` | Gives the same audio for the same text and voice, on a newly opened model and the same computer. Without it, each call prints the random seed it used. |
 | `n_threads=4` | Sets the number of threads. By default it picks a good number for the computer. |
 | `neural_engine="off"` | On a Mac with an M2 or newer, uses the processor only and skips the Neural Engine's download. |
 
@@ -233,7 +235,7 @@ neutts_synthesize_stream(model, voice, "Hello.", "en", 0, on_audio, user, NULL);
 <details>
 <summary><b>The terminal</b></summary>
 
-You need CMake 3.20 or newer and a C++20 compiler. On Windows, add `-T ClangCL` to the first command.
+You need `curl`, CMake 3.20 or newer and a C++20 compiler. On Windows, add `-T ClangCL` to the first command; the program is then `build\Release\neutts.exe`.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -251,9 +253,9 @@ build/neutts --backbone models/neutts-backbone-q8_0.gguf --decoder models/neutts
 
 **Does it work offline?** Yes. Once its files are on the device, NeuTTS Mini 1 opens them without contacting Hugging Face. For the PyTorch models, set `HF_HUB_OFFLINE=1`.
 
-**Does NeuTTS send anything?** Anonymous usage counts can be disabled with `NEUTTS_TELEMETRY=0`. See our [privacy policy](https://neuphonic.com/legal/privacy-policy).
+**Does NeuTTS send anything?** Anonymous usage counts can be disabled with `NEUTTS_TELEMETRY=0`, set before the first model opens. See our [privacy policy](https://neuphonic.com/legal/privacy-policy).
 
-**How long can the text be?** Up to 30 seconds of speech a call. Split longer text at sentences or paragraphs.
+**How long can the text be?** Up to 30 seconds of speech a call. Split longer text at sentences or paragraphs, or stream it with `sentences=True`: the limit is then each sentence's, and a call takes up to 2,000 characters, or 600 of Chinese or Japanese without spaces.
 
 **Can I use a model in several processes?** Open it in each one. With `multiprocessing`, use the `spawn` start method, or open the model inside the worker.
 
@@ -288,7 +290,7 @@ pytest tests/    # RUN_SLOW=true also loads every official model
 
 ## Licence
 
-The code, NeuTTS Mini 1 and NeuTTS-Nano are free for research and non-commercial use, and for commercial use by organisations with annual revenue under $1 million, under the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. For anything else, [contact us](https://neuphonic.com/contact-us).
+The code, NeuTTS Mini 1 and NeuTTS-Nano are free for research and non-commercial use, and for commercial use if you or your organisation has annual revenue under $1 million, under the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. For anything else, [contact us](https://neuphonic.com/contact-us).
 
 NeuTTS builds on the work of others, including [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) and openly licensed speech recordings: see the notices for the [package](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md) and the [runtime](https://github.com/neuphonic/neutts/blob/main/runtime/THIRD_PARTY_NOTICES.md), and [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) for each voice.
 

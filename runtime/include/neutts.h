@@ -68,7 +68,7 @@ typedef enum {
 } neutts_neural_engine;
 
 typedef struct {
-    int          n_threads;      /* <= 0: a good default for this device (iPhones with SME2: one more for streams) */
+    int          n_threads;      /* <= 0: this device's default; a stream on an iPhone or iPad may use one more */
     const char * data_dir;       /* the text front-end's data; NULL: the backbone's folder */
     int          neural_engine;  /* neutts_neural_engine */
     int          telemetry;      /* 1: count this model's use for the usage report; 0: don't (README.md) */
@@ -91,6 +91,14 @@ typedef enum {
 
 /* What the next synthesis runs on. Safe to call while the model is speaking. */
 NEUTTS_API neutts_compute neutts_model_compute(const neutts_model * model);
+
+/* Call it when you expect a synthesis soon, for example as the user starts to talk to an assistant: after an idle spell,
+ * its first audio can then come sooner on the Neural Engine. It wakes the Neural Engine's models and keeps the CPU cores
+ * of the synthesis busy until one starts, for at most half a second, in the background: the call returns at once. The
+ * Neural Engine's models then stay awake for about 20 s, as they do after each synthesis. It changes no audio. Safe to
+ * call while the model is speaking, but it then has no use: call it after that synthesis. Without the Neural Engine, and
+ * while its models still load (neutts_model_compute), it does nothing and returns NEUTTS_OK. */
+NEUTTS_API neutts_status neutts_model_prepare(neutts_model * model);
 
 /* Languages are ISO 639-1 codes ("en", "fr", ...). 1 if this build speaks it. "en-GB" reads numbers, dates and times
    the British way; "en" reads them the American way. The voice's accent does not change. Japanese ("ja") also needs its
@@ -138,8 +146,8 @@ NEUTTS_API neutts_status neutts_voice_open_ex(neutts_model * model, const char *
 /* text in UTF-8, as written: numbers, dates and symbols are read out. One call speaks at most 30 s: text that would
  * clearly take longer is refused (NEUTTS_ERR_INVALID_ARG), and audio that reaches the limit stops there
  * (neutts_audio_cut_short). Split longer text, at sentences or paragraphs, into several calls.
- * The same seed gives the same audio for the same text and voice on a newly opened model, on the same compute and kind
- * of machine. */
+ * The same seed gives the same audio for the same text and voice on a newly opened model, on the same compute and
+ * computer. */
 NEUTTS_API neutts_status neutts_synthesize(neutts_model * model, const neutts_voice * voice, const char * text,
                                            const char * language, uint64_t seed, neutts_audio ** out_audio);
 
@@ -157,7 +165,7 @@ typedef void (*neutts_word_callback)(int index, const char * text, double start_
 
 /* neutts_synthesize_stream, and on_word (may be NULL) for each word, once, in order, as soon as its timings are final:
    on the calling thread, never during an audio callback, usually before the audio of the word's end. The audio is
-   neutts_synthesize_stream's, in the same chunks. */
+   neutts_synthesize_stream's. */
 NEUTTS_API neutts_status neutts_synthesize_stream_words(neutts_model * model, const neutts_voice * voice,
                                                         const char * text, const char * language, uint64_t seed,
                                                         neutts_audio_callback on_audio, neutts_word_callback on_word,
@@ -168,14 +176,41 @@ NEUTTS_API neutts_status neutts_synthesize_stream_words(neutts_model * model, co
    words. The arrays are valid during the call only. */
 typedef void (*neutts_sources_callback)(int n, const size_t * begins, const size_t * ends, void * user);
 
-/* neutts_synthesize_stream_words, and on_sources (may be NULL) once, on the calling thread, before any word: after the
-   first piece of audio (or at the end, if there is none), so it adds nothing to the time to the first audio. */
+/* neutts_synthesize_stream_words, and on_sources (may be NULL) at most once (not if the stream stops at its first audio
+   or fails before it), on the calling thread, before any word: after the first piece of audio (or at the end, if there
+   is none), so it adds nothing to the time to the first audio. */
 NEUTTS_API neutts_status neutts_synthesize_stream_sources(neutts_model * model, const neutts_voice * voice,
                                                           const char * text, const char * language, uint64_t seed,
                                                           neutts_audio_callback on_audio,
                                                           neutts_sources_callback on_sources,
                                                           neutts_word_callback on_word, void * user,
                                                           neutts_audio ** out_audio);
+
+/* How neutts_synthesize_stream_ex makes the audio. */
+typedef struct {
+    int sentences;    /* 0: the text as a whole. 1: a text of several sentences, one sentence at a time, each as a call
+                         of its own makes it with the same seed (but a Chinese sentence over about 19 s, or a Japanese
+                         one over about 26 s, is not made in parts): the audio of a long text starts sooner, and the
+                         pauses between sentences are often shorter. A sentence ends at a word that ends in . ! or ?
+                         (or their full-width forms), before any closing quotes or brackets. The dot of an initial ("J.
+                         Smith") and of some abbreviations ends one too; an ellipsis doesn't. The 30 s limit is then
+                         each sentence's: one that would clearly take longer is refused when its turn comes, after the
+                         audio of the sentences before it, and the audio stops at one that reaches the limit
+                         (neutts_audio_cut_short). The text can have up to 2,000 characters, or 600 without a space. */
+    int reserved[7];  /* 0: for later options. Start from neutts_stream_options_default(), which sets them. */
+} neutts_stream_options;
+
+NEUTTS_API neutts_stream_options neutts_stream_options_default(void);
+
+/* neutts_synthesize_stream_sources with options (NULL: the defaults, which give its audio). on_sources and on_word may
+   be NULL. */
+NEUTTS_API neutts_status neutts_synthesize_stream_ex(neutts_model * model, const neutts_voice * voice,
+                                                     const char * text, const char * language, uint64_t seed,
+                                                     const neutts_stream_options * options,
+                                                     neutts_audio_callback on_audio,
+                                                     neutts_sources_callback on_sources,
+                                                     neutts_word_callback on_word, void * user,
+                                                     neutts_audio ** out_audio);
 
 NEUTTS_API const float * neutts_audio_samples(const neutts_audio * audio, size_t * out_n_samples);
 
@@ -209,7 +244,8 @@ NEUTTS_API void          neutts_string_free(char * text);
 /* Usage reporting (README.md, "Telemetry"): counts, the library version, the platform, the processor type and the
  * app's bundle ID or package name, never the text or the audio. Only the Apple and Android layers and the Python
  * package send reports. neutts_options_default() sets telemetry to the build's default; NEUTTS_TELEMETRY=0 or
- * DO_NOT_TRACK=1 in the environment turns it off for the whole process. */
+ * DO_NOT_TRACK=1 in the environment turns it off for the whole process. Set it before the first model opens: the
+ * environment is read once, by the first neutts_model_open with telemetry on or the first neutts_telemetry_enabled. */
 
 /* 1 if the build and the environment allow reporting. */
 NEUTTS_API int           neutts_telemetry_enabled(void);

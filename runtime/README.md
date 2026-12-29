@@ -6,7 +6,7 @@ On-device text to speech with streaming and word timings, on [ggml](https://gith
 ## Build
 
 Needs CMake 3.20+ and a C++20 compiler: Apple clang, GCC 11+ or clang 16+, or on Windows clang-cl (Visual Studio's C++
-Clang tools; add `-T ClangCL` to the first command).
+Clang tools; add `-T ClangCL` to the first command, and the program is `build\Release\neutts.exe`).
 
 ```sh
 git submodule update --init         # ggml, in third_party/ggml
@@ -40,7 +40,8 @@ page. Do that once, then:
 scripts/get_models.sh models        # --cpu-only leaves out the Neural Engine's models
 ```
 
-It uses your Hugging Face token (`HF_TOKEN`, or the one `hf auth login` saved), or asks for it, and checks every file.
+It needs `curl`. It uses your Hugging Face token (`HF_TOKEN`, or the one `hf auth login` saved), or asks for it, and
+checks every file.
 
 On Apple chips with the int8 matrix instructions, the first load also writes a copy of the weights arranged for the CPU:
 about 50 MB, or about 90 MB on chips with SME. It goes beside the model files, or in the system's caches folder where
@@ -66,15 +67,17 @@ CPU supports: `baseline` (any arm64 CPU), `a11` (half-precision arithmetic: Appl
 dot product too: Apple A13 and later, and most current Android phones). `NEUTTS_CPU_TIER=<tier>` in the environment
 forces a tier the CPU supports, for testing.
 
-On Android phones whose CPU has the int8 matrix multiply (i8mm), the `a13` tier uses Arm's
-[KleidiAI](https://github.com/ARM-software/kleidiai) kernels, which `build_android.sh` downloads, but not its SME kernels.
-On an Arm server CPU with i8mm they cut the time to the first audio by about a fifth. On phones they take about 48 MB more
-memory (median). The audio differs a little from the other tiers'. Other phones run as without KleidiAI. Build with
-`NEUTTS_KLEIDIAI=OFF` to leave it out.
+On Android, the `a13` tier uses Arm's [KleidiAI](https://github.com/ARM-software/kleidiai) kernels, which
+`build_android.sh` downloads: its SME kernels where the CPU has SME (for large products, or with no more threads than
+SME units), and otherwise its i8mm or dot-product ones. On an Arm server CPU with i8mm they cut the time to the first
+audio by about a fifth. On phones they take about 47 MB more memory (median), and about 91 MB on phones with SME. The
+audio differs a little from the other tiers'. Build with `NEUTTS_KLEIDIAI=OFF` to leave it out.
 
-On iPhones and iPads with SME2, a stream's audio is decoded on a thread of its own. On 8 iPhones
-this cut the median real-time factor from 0.037 to 0.030. The audio is the same. If you set `neutts_options.n_threads`,
-the library doesn't add this thread.
+On iPhones and iPads with iOS 17.4 or later, whose audio decoder runs on the Neural Engine (see "The Neural Engine"
+below), a stream's audio is decoded on a thread of its own. A stream that starts while the Neural Engine models still
+load has no such thread. On 18 iPhone models (19 phone and iOS-version setups, two runs each) this cut the median
+real-time factor from 0.044 to 0.035, with no playback stalls. The audio is the same. If you set
+`neutts_options.n_threads`, the library doesn't add this thread.
 
 The two phone measurements, memory and real-time factor, used an earlier, larger decoder than the released one.
 
@@ -240,6 +243,10 @@ By default (`NEUTTS_NEURAL_ENGINE_BACKGROUND`) they load in the background: the 
 Core ML models go to work together, from the first synthesis that starts after all of them are ready
 (`neutts_model_compute` says which is in use). Short voice clips (about 3 s) give the fastest first audio.
 
+After some seconds without a request, the next first audio takes longer. If your app knows that speech is coming, for
+example when the user starts to talk to an assistant, call `neutts_model_prepare(model)`: it returns at once, wakes the
+Neural Engine and the CPU in the background, and changes no audio. Without the Neural Engine it does nothing.
+
 ## Run
 
 ```sh
@@ -253,7 +260,9 @@ Portuguese, Italian, Korean, Chinese and Japanese. A voice sounds best in the la
 the language of the text, built-in or cloned. It can speak the others too, but less reliably.
 
 One call speaks at most 30 s: longer text is refused, or the audio stops at the limit (`neutts_audio_cut_short`). Split
-long text at sentences or paragraphs. The audio starts at the first word.
+long text at sentences or paragraphs, or stream it [sentence by sentence](#use-from-c): the limit is then each sentence's,
+and a call takes up to 2,000 characters, or 600 without a space (as in Chinese and Japanese). The audio starts at the
+first word.
 
 Japanese (`ja`) needs a dictionary, which turns its writing into sounds: the folder `japanese` (107 MB), which
 `scripts/get_models.sh --japanese` puts beside the model files. The library looks for it there, then says so if it is
@@ -326,14 +335,23 @@ cc hello.c -Iinclude -Lbuild -lneutts -Wl,-rpath,build -o hello
 
 Open the model once and reuse it. `neutts_synthesize` returns a whole sentence at once, with word timings.
 
+A long text starts sooner when it is made sentence by sentence. The pauses between sentences are then often shorter:
+
+```c
+neutts_stream_options stream = neutts_stream_options_default();
+stream.sentences = 1;
+neutts_synthesize_stream_ex(model, voice, text, "en", 0, &stream, on_audio, NULL, NULL, file, NULL);
+```
+
 ## Telemetry
 
 The Python package and the iPhone, Mac and Android libraries send anonymous usage counts (calls, languages, speed and
 errors) to guide development; never text or audio. Each report also has the library version, the platform and the
 processor type, and from an app its bundle ID or package name.
 
-Turn it off with `NEUTTS_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment, or for one model with
-`neutts_options.telemetry = 0` (Python: `NeuTTSMini(..., telemetry=False)`). Build without it with
+Turn it off with `NEUTTS_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment, set before the first model opens (the
+library reads them once), or for one model with `neutts_options.telemetry = 0` (Python:
+`NeuTTSMini(..., telemetry=False)`). Build without it with
 `NEUTTS_TELEMETRY_DEFAULT=-1`: `-DNEUTTS_TELEMETRY_DEFAULT=-1` for CMake, `-Ccmake.define.NEUTTS_TELEMETRY_DEFAULT=-1`
 for a Python wheel, or in the environment of `scripts/build_apple.sh` and `scripts/build_android.sh`.
 

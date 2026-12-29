@@ -192,6 +192,11 @@ MTTS_API void mtts_result_free(mtts_result * result);
 
 MTTS_API mtts_status mtts_engine_set_generate_pause(mtts_engine * engine, int generate);
 
+#if defined(__APPLE__)
+
+MTTS_API int mtts_engine_decoder_coreml(const mtts_engine * engine);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

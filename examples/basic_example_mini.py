@@ -28,7 +28,6 @@ if __name__ == "__main__":
         "--speaker",
         type=str,
         default=None,
-        choices=list(NeuTTSMini.SPEAKERS),
         help="One of the stock speakers",
     )
     parser.add_argument("--language", type=str, default="en", help="Language of the input text")

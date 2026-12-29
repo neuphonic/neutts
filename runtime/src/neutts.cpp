@@ -44,9 +44,9 @@
 #include <sys/auxv.h>
 #endif
 
-// A stream's audio decoder on a thread of its own: -1, on iPhones and iPads, where the generation steps run on the CPU's
-// matrix unit and leave it a performance core (on an efficiency core it can fall behind playback); 1, always
-// (tests/stream_test.c builds it); 0, never.
+// A stream's audio decoder on a thread of its own: -1, on iPhones and iPads, where all of the decoder's Core ML model
+// runs on the Neural Engine when the stream starts (iOS 17.4 or later can tell; a stream that starts while the models
+// still load decodes without the thread); 1, always (tests/stream_test.c builds it); 0, never.
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -490,6 +490,13 @@ neutts_compute neutts_model_compute(const neutts_model * model) {
     }
 }
 
+neutts_status neutts_model_prepare(neutts_model * model) {
+    if (!model) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
+    // Until the state is "in use", the loading thread may still be attaching the models that the engine's call reads.
+    if (mtts_engine_coreml(model->engine) != MTTS_COREML_IN_USE) return NEUTTS_OK;
+    return count_error(model->counted, "model_prepare", from_engine(mtts_engine_prepare(model->engine)));
+}
+
 int neutts_supports_language(const neutts_model * model, const char * language) {
     if (!model || !language) return 0;
     const std::string iso = base_language(language);
@@ -567,24 +574,42 @@ void neutts_voice_close(neutts_voice * voice) {
 
 static neutts_status speak(neutts_model * model, const neutts_voice * voice, const char * text, const char * language,
                            uint64_t seed, neutts_audio_callback on_audio, void * user, neutts_audio ** out_audio,
-                           neutts_word_callback on_word = nullptr, neutts_sources_callback on_sources = nullptr) {
+                           neutts_word_callback on_word = nullptr, neutts_sources_callback on_sources = nullptr,
+                           const neutts_stream_options * options = nullptr) {
     if (!model || !voice) return fail(NEUTTS_ERR_INVALID_ARG, "NULL argument");
     if (out_audio) *out_audio = nullptr;
     const telemetry::Speaking speaking;
-    if (too_long(text) != TooLong::no) return fail(NEUTTS_ERR_INVALID_ARG, "the text is too long: one request speaks at most 30 s: split it");
+    if (too_long(text) != TooLong::no) {
+        return fail(NEUTTS_ERR_INVALID_ARG,
+                    options && options->sentences
+                        ? "the text is too long: at most 2,000 characters, or 600 without a space: split it"
+                        : "the text is too long: one request speaks at most 30 s: split it");
+    }
     std::string norm;
     if (neutts_status s = model->normalise(text, language, &norm)) return s;
     const std::string iso = base_language(language);
     mtts_result * r = nullptr;
     Listener listener{on_audio, user, on_word, on_sources, model, text, &norm, language};
+    mtts_stream_options stream = mtts_stream_options_default();
     const mtts_stream_options * how = nullptr;
+    if (options && options->sentences) {
+        stream.sentences = 1;
+        how = &stream;
+    }
 #if NEUTTS_DECODER_THREAD
     // With the decoder's thread, one thread for the generation steps after the first chunk where they run on the
-    // matrix unit. An app that sets n_threads gets no more threads than it asked for.
-    mtts_stream_options with_decoder_thread = mtts_stream_options_default();
-    with_decoder_thread.overlap = NEUTTS_DECODER_THREAD;
-    with_decoder_thread.gen_threads_after_first = -1;
-    if (model->default_threads) how = &with_decoder_thread;
+    // matrix unit (the engine's -1). Without the thread, the engine's defaults. An app that sets n_threads gets no more
+    // threads than it asked for.
+#if NEUTTS_DECODER_THREAD < 0
+    const bool decoder_thread = mtts_engine_decoder_coreml(model->engine) != 0;
+#else
+    const bool decoder_thread = true;
+#endif
+    if (model->default_threads && decoder_thread) {
+        stream.overlap = 1;
+        stream.gen_threads_after_first = -1;
+        how = &stream;
+    }
 #endif
     const mtts_status s =
         !on_audio  ? mtts_synthesize(model->engine, voice->voice, norm.c_str(), iso.c_str(), seed, &r)
@@ -656,6 +681,18 @@ neutts_status neutts_synthesize_stream_sources(neutts_model * model, const neutt
     if (!on_audio) return count_error(on, "synthesize_stream_sources", fail(NEUTTS_ERR_INVALID_ARG, "NULL callback"));
     return count_error(on, "synthesize_stream_sources",
                        speak(model, voice, text, language, seed, on_audio, user, out_audio, on_word, on_sources));
+}
+
+neutts_stream_options neutts_stream_options_default(void) { return {}; }
+
+neutts_status neutts_synthesize_stream_ex(neutts_model * model, const neutts_voice * voice, const char * text,
+                                          const char * language, uint64_t seed, const neutts_stream_options * options,
+                                          neutts_audio_callback on_audio, neutts_sources_callback on_sources,
+                                          neutts_word_callback on_word, void * user, neutts_audio ** out_audio) {
+    const bool on = model && model->counted;
+    if (!on_audio) return count_error(on, "synthesize_stream_ex", fail(NEUTTS_ERR_INVALID_ARG, "NULL callback"));
+    return count_error(on, "synthesize_stream_ex",
+                       speak(model, voice, text, language, seed, on_audio, user, out_audio, on_word, on_sources, options));
 }
 
 const float * neutts_audio_samples(const neutts_audio * audio, size_t * out_n_samples) {

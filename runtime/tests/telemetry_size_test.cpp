@@ -20,9 +20,11 @@ static int failures = 0;
 static bool has(const std::string & json, const std::string & s) { return json.find(s) != std::string::npos; }
 
 int main() {
-    static const char * const kFunctions[] = {"audio_word",        "model_open",
+    static const char * const kFunctions[] = {"audio_word",        "audio_word_source",
+                                              "model_open",        "model_prepare",
                                               "normalise",         "synthesize",
                                               "synthesize_stream", "synthesize_stream_words",
+                                              "synthesize_stream_sources", "synthesize_stream_ex",
                                               "voice_create",      "voice_open"};
     static const neutts_status kStatuses[] = {NEUTTS_ERR_INVALID_ARG,     NEUTTS_ERR_NOT_FOUND,
                                               NEUTTS_ERR_INVALID_MODEL,   NEUTTS_ERR_INVALID_VOICE,
@@ -30,8 +32,10 @@ int main() {
                                               (neutts_status) 99};
     static const char * const kLanguages[] = {"en", "fr", "de", "es", "pt", "ko", "it", "zh", "ja"};
 
-    // The largest report: every key at once, every count at LLONG_MAX / 64 (64 keys can't overflow a sum).
-    const long long big = LLONG_MAX / 64;
+    // The largest report: every key at once, every count as large as the sum of the largest map (the errors) allows.
+    const long long error_keys = (long long) (sizeof kFunctions / sizeof *kFunctions) *
+                                 (long long) (sizeof kStatuses / sizeof *kStatuses);
+    const long long big = LLONG_MAX / error_keys;
     Taken           t;
     Counts &        c = t.c;
     c.model_opens = c.synth_oneshot = c.synth_stream = c.word_timings = c.chars_total = big;

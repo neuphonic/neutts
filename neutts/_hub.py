@@ -52,8 +52,7 @@ _CORE_ML = tuple(
 )
 
 
-# The model's licence, which comes with every download of its files. The notices are the package's
-# own THIRD_PARTY_NOTICES.md: the repo's copy at RELEASE names an older licence than its LICENSE.
+# The model's licence, which comes with every download of its files.
 _LICENCES = ("LICENSE", "licenses/*")
 
 

@@ -141,14 +141,14 @@ class NeuTTSMini:
         telemetry (bool | None): The usage report (runtime/README.md, "Telemetry"): counts, the
             library version, the platform and the processor type, never the text or the audio. True:
             on. False: off. None: the build's default (on). NEUTTS_TELEMETRY=0 or DO_NOT_TRACK=1
-            turns it off for every model.
+            in the environment turns it off for every model: set it before the first model opens.
         revision (str | None): The branch, tag or commit of the Hugging Face repo to download, such
             as "main" for the newest files. None: the one this version of the package was released
             with.
 
-    Calls from several threads take turns. One call speaks at most 30 seconds: longer text is
-    refused, or its audio stops at the limit with a warning. Don't use a model in a process forked
-    after it was opened: open it in that process.
+    Calls from several threads take turns. One call speaks at most 30 seconds (with sentences=True,
+    each sentence does): longer text is refused, or its audio stops at the limit with a warning.
+    Don't use a model in a process forked after it was opened: open it in that process.
     """
 
     BACKBONE_FILE = "neutts-backbone-q8_0.gguf"
@@ -248,14 +248,29 @@ class NeuTTSMini:
         return self._infer(text, speaker, language, with_words="written" if as_written else True)
 
     def infer_stream(
-        self, text: str, speaker: str | None = None, language: str | None = None
+        self,
+        text: str,
+        speaker: str | None = None,
+        language: str | None = None,
+        sentences: bool = False,
     ) -> Generator[np.ndarray, None, None]:
         """
         Perform streaming inference: the same arguments as infer, yielding audio as it is made.
         Stopping early (a break, or close()) stops the generation. The audio starts at the first
         word.
+
+        sentences=True makes a text of several sentences one sentence at a time, each as a call of
+        its own would make it with the same seed (but a Chinese sentence over about 19 seconds, or a
+        Japanese one over about 26, is not made in parts), so the audio of a long text starts sooner.
+        The dot of an initial ("J. Smith") and of some abbreviations also ends a sentence. The limit
+        of 30 seconds is then each sentence's: one that would clearly take longer raises ValueError
+        when its turn comes, after the audio of the sentences before it. The audio stops, with a
+        warning, at one that reaches the limit. The text can have up to 2,000 characters, or 600
+        without a space.
         """
-        return self._chunks(*self._request(text, speaker, language))
+        if not isinstance(sentences, bool):
+            raise TypeError(f"sentences must be a bool, not {type(sentences).__name__}")
+        return self._chunks(*self._request(text, speaker, language), sentences=sentences)
 
     def infer_stream_with_words(
         self,
@@ -263,16 +278,21 @@ class NeuTTSMini:
         speaker: str | None = None,
         language: str | None = None,
         as_written: bool = True,
+        sentences: bool = False,
     ) -> Generator[tuple[np.ndarray, list[WrittenWord]] | tuple[np.ndarray, list[Word]], None, None]:
         """
         The same as infer_stream, and when each word is spoken: yields (chunk, words), the words
         whose times became known since the chunk before. With the same seed, the chunks are
         infer_stream's and the words together are infer_with_words's (with the same as_written).
+        sentences=True: as in infer_stream.
         """
         if not isinstance(as_written, bool):
             raise TypeError(f"as_written must be a bool, not {type(as_written).__name__}")
+        if not isinstance(sentences, bool):
+            raise TypeError(f"sentences must be a bool, not {type(sentences).__name__}")
         request = self._request(text, speaker, language)
-        return self._chunks(*request, with_words=_WrittenParts(text) if as_written else True)
+        with_words = _WrittenParts(text) if as_written else True
+        return self._chunks(*request, with_words=with_words, sentences=sentences)
 
     def add_voice(
         self,
@@ -361,6 +381,23 @@ class NeuTTSMini:
 
     def warmup(self) -> None:
         self.infer("Warming up.", language="en")
+
+    def prepare(self) -> None:
+        """
+        Call it when you expect a call soon, for example as the user starts to talk to an assistant:
+        after an idle spell, its audio can then start sooner on a Mac's Neural Engine. It returns at
+        once, changes no audio, and keeps some CPU cores busy until the call starts, for at most
+        half a second. Without the Neural Engine, while its models still load (see compute), and
+        during another call, it does nothing.
+        """
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            if not self._model:
+                raise ValueError("the model is closed")
+            _runtime.check(self._lib.neutts_model_prepare(self._model))
+        finally:
+            self._lock.release()
 
     @property
     def compute(self) -> str:
@@ -560,8 +597,8 @@ class NeuTTSMini:
                 ranges.append((b.value, e.value))
         return _written(text, words, ranges)
 
-    def _chunks(self, speaker, *request, with_words=False):
-        turn, stream = _Turn(self), _Stream(with_words)
+    def _chunks(self, speaker, *request, with_words=False, sentences=False):
+        turn, stream = _Turn(self), _Stream(with_words, sentences)
         turn.__enter__()  # the stream's thread gives the turn back
         try:
             request = (self._open(speaker), *request)
@@ -638,8 +675,9 @@ class _Turn:
 class _Stream:
     """Audio on its way from the engine's thread to the caller. Unread audio pauses the engine."""
 
-    def __init__(self, with_words=False):
+    def __init__(self, with_words=False, sentences=False):
         self.with_words = with_words
+        self.sentences = sentences
         self.chunks = queue.Queue(maxsize=32)
         self.stop = threading.Event()
         self.opened_by = self.reader = threading.get_ident()  # reader: the thread that last read it
@@ -697,7 +735,20 @@ class _Stream:
 
         lib, audio = tts._lib, C.c_void_p()
         try:
-            if written:
+            if self.sentences:
+                options = lib.neutts_stream_options_default()
+                options.sentences = 1
+                status = lib.neutts_synthesize_stream_ex(
+                    tts._model,
+                    *request,
+                    C.byref(options),
+                    _runtime.AUDIO_CALLBACK(on_audio),
+                    _runtime.SOURCES_CALLBACK(on_sources) if written else _runtime.SOURCES_CALLBACK(),
+                    _runtime.WORD_CALLBACK(on_word) if self.with_words else _runtime.WORD_CALLBACK(),
+                    None,
+                    C.byref(audio),
+                )
+            elif written:
                 status = lib.neutts_synthesize_stream_sources(
                     tts._model,
                     *request,

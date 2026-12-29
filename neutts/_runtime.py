@@ -21,6 +21,10 @@ class Options(C.Structure):
     ]
 
 
+class StreamOptions(C.Structure):
+    _fields_ = [("sentences", C.c_int), ("reserved", C.c_int * 7)]
+
+
 AUDIO_CALLBACK = C.CFUNCTYPE(C.c_int, C.POINTER(C.c_float), C.c_size_t, C.c_void_p)
 WORD_CALLBACK = C.CFUNCTYPE(None, C.c_int, C.c_char_p, C.c_double, C.c_double, C.c_void_p)
 SOURCES_CALLBACK = C.CFUNCTYPE(
@@ -36,6 +40,7 @@ _FUNCTIONS = {
     "neutts_model_open": (C.c_int, [_STR, _STR, C.POINTER(Options), _OUT]),
     "neutts_model_close": (None, [_PTR]),
     "neutts_model_compute": (C.c_int, [_PTR]),
+    "neutts_model_prepare": (C.c_int, [_PTR]),
     "neutts_supports_language": (C.c_int, [_PTR, _STR]),
     "neutts_voice_open": (C.c_int, [_PTR, _STR, _STR, _STR, _OUT]),
     "neutts_voice_open_ex": (
@@ -65,6 +70,12 @@ _FUNCTIONS = {
         C.c_int,
         [_PTR, _PTR, _STR, _STR, C.c_uint64, AUDIO_CALLBACK, SOURCES_CALLBACK, WORD_CALLBACK]
         + [_PTR, _OUT],
+    ),
+    "neutts_stream_options_default": (StreamOptions, []),
+    "neutts_synthesize_stream_ex": (
+        C.c_int,
+        [_PTR, _PTR, _STR, _STR, C.c_uint64, C.POINTER(StreamOptions)]
+        + [AUDIO_CALLBACK, SOURCES_CALLBACK, WORD_CALLBACK, _PTR, _OUT],
     ),
     "neutts_audio_samples": (C.POINTER(C.c_float), [_PTR, C.POINTER(C.c_size_t)]),
     "neutts_audio_word_count": (C.c_int, [_PTR]),

@@ -1,6 +1,6 @@
-// kleidiai_test.cpp - on a Linux arm64 CPU with i8mm: KleidiAI's int8 products where the CPU also reports SME, without
-// the SME kernels and close to the exact products. With the argument no-i8mm the CPU's i8mm is hidden instead, and the
-// build must offer no KleidiAI buffer.
+// kleidiai_test.cpp - on a Linux arm64 CPU with the dot product: KleidiAI's int8 products, close to the exact products,
+// on the kernels the CPU's features select (SME ones where it reports SME). With the argument no-i8mm the CPU's i8mm,
+// SVE's i8mm, SME and SME2 are hidden, and the products must run on the dot-product kernels.
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
 #include "ggml.h"
@@ -17,8 +17,10 @@
 #include <sys/auxv.h>
 
 static bool hide_i8mm = false;
+static const unsigned long sme_bits = 1ul << 23 | 1ul << 37;
 
-// In place of libc's: this CPU's features, with SME (bit 23) and SME2 (bit 37) added, or i8mm (bit 13) removed.
+// In place of libc's: this CPU's features; with no-i8mm, without SVE's i8mm (bit 9), i8mm (bit 13), SME (bit 23) and
+// SME2 (bit 37).
 extern "C" unsigned long getauxval(unsigned long type) {
     unsigned long value = 0;
     if (FILE * f = std::fopen("/proc/self/auxv", "rb")) {
@@ -27,15 +29,14 @@ extern "C" unsigned long getauxval(unsigned long type) {
             if (entry.a_type == type) value = entry.a_un.a_val;
         std::fclose(f);
     }
-    if (type != AT_HWCAP2) return value;
-    return hide_i8mm ? value & ~(1ul << 13) : value | 1ul << 23 | 1ul << 37;
+    return type == AT_HWCAP2 && hide_i8mm ? value & ~(1ul << 9 | 1ul << 13 | sme_bits) : value;
 }
 
 static std::string logged;
 
 int main(int argc, char ** argv) {
     hide_i8mm = argc > 1 && !std::strcmp(argv[1], "no-i8mm");
-    setenv("GGML_KLEIDIAI_SME", "4", 1);
+    const bool sme = getauxval(AT_HWCAP2) & sme_bits;
     ggml_log_set([](ggml_log_level, const char * text, void *) { logged += text; }, nullptr);
     ggml_backend_t cpu = ggml_backend_cpu_init();
     ggml_backend_dev_t dev = ggml_backend_get_device(cpu);
@@ -44,10 +45,6 @@ int main(int argc, char ** argv) {
     ggml_backend_buffer_type_t kai = nullptr;
     for (ggml_backend_buffer_type_t * b = bufts ? bufts(dev) : nullptr; b && *b; ++b)
         if (!std::strcmp(ggml_backend_buft_name(*b), "CPU_KLEIDIAI")) kai = *b;
-    if (hide_i8mm) {
-        std::printf("%s: %s KleidiAI buffer on a CPU without i8mm\n", kai ? "FAIL" : "ok", kai ? "a" : "no");
-        return kai != nullptr;
-    }
     if (!kai) {
         std::puts("FAIL: no KleidiAI in this build");
         return 1;
@@ -58,7 +55,7 @@ int main(int argc, char ** argv) {
     std::normal_distribution<float> normal;
     const int64_t K = 256, M = 70;
     for (int threads : {1, 4}) {
-        for (int64_t N : {1, 2, 5, 33}) {
+        for (int64_t N : {1, 2, 5, 33, 160}) {   // 160: on some CPUs, SME and other kernels share it
             ggml_backend_cpu_set_n_threads(cpu, threads);
             ggml_context * weights = ggml_init({ggml_tensor_overhead(), nullptr, true});
             ggml_context * graph = ggml_init({ggml_tensor_overhead() * 8 + ggml_graph_overhead(), nullptr, true});
@@ -99,7 +96,10 @@ int main(int argc, char ** argv) {
     ggml_backend_free(cpu);
     const size_t at = logged.find("primary q8 kernel feature ");
     const std::string kernel = at == std::string::npos ? "none" : logged.substr(at + 26, logged.find('\n', at) - at - 26);
-    const bool without_sme = kernel == "I8MM" || kernel == "DOTPROD" || kernel == "SVE";
-    std::printf("%s: %s kernels on a CPU that reports SME\n", without_sme ? "ok" : "FAIL", kernel.c_str());
-    return bad || !without_sme;
+    const bool expected = hide_i8mm ? kernel == "DOTPROD"
+                          : sme     ? kernel == "SME" || kernel == "SME2"
+                                    : kernel != "none";
+    const char * cpu_kind = hide_i8mm ? "with the dot product only" : sme ? "that reports SME" : "without SME";
+    std::printf("%s: %s kernels on a CPU %s\n", expected ? "ok" : "FAIL", kernel.c_str(), cpu_kind);
+    return bad || !expected;
 }
