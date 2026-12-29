@@ -2,6 +2,12 @@
 restore_from: "neuphonic/neutts-air"
 save_root: "./checkpoints"
 run_name: "neutts-finetune"
+language: "en-us"
+
+# dataset info
+dataset_name: "neuphonic/emilia-yodas-english-neucodec"
+dataset_split: "train"
+dataset_from_disk: false # true loads a folder that phonemize_dataset.py saved
 
 # model info
 codebook_size: 65536 # xcodec

@@ -16,7 +16,7 @@ from transformers import (  # noqa: E402
     Qwen2ForCausalLM,
 )
 
-from examples import finetune  # noqa: E402
+from examples import finetune, phonemize_dataset  # noqa: E402
 
 
 @pytest.fixture()
@@ -73,3 +73,33 @@ def test_finetune_example_trains_and_saves(tiny_backbone, tmp_path, monkeypatch)
     assert (tmp_path / config.run_name / "tokenizer.json").is_file()
     args = torch.load(tmp_path / config.run_name / "training_args.bin", weights_only=False)
     assert args.warmup_steps == 2
+
+
+def test_finetune_example_trains_on_a_phonemized_dataset(tiny_backbone, tmp_path, monkeypatch):
+    rows = [{"text": "Hello there.", "codes": [i % 8] * 4} for i in range(8)]
+    Dataset.from_list(rows).save_to_disk(tmp_path / "raw")
+    phonemize_dataset.main(
+        str(tmp_path / "raw"), str(tmp_path / "phonemized"), load_from_disk_path=True
+    )
+    phonemized = Dataset.load_from_disk(tmp_path / "phonemized")
+    assert all(phonemized["phones"])
+
+    def no_phonemizer(language):
+        raise AssertionError("the dataset already has phones")
+
+    monkeypatch.setattr(finetune, "BasePhonemizer", no_phonemizer)
+    config = OmegaConf.load(Path(finetune.__file__).with_name("finetune_config.yaml"))
+    config.update(
+        restore_from=str(tiny_backbone),
+        save_root=str(tmp_path),
+        dataset_name=str(tmp_path / "phonemized"),
+        dataset_from_disk=True,
+        max_seq_len=64,
+        max_steps=1,
+        logging_steps=1,
+    )
+    OmegaConf.save(config, tmp_path / "config.yaml")
+
+    finetune.main(str(tmp_path / "config.yaml"))
+
+    AutoModelForCausalLM.from_pretrained(tmp_path / config.run_name)

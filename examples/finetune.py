@@ -17,7 +17,7 @@ from transformers import (
 )
 from transformers.utils import is_torch_bf16_gpu_available
 from loguru import logger as LOGGER
-from datasets import Dataset, load_dataset
+from datasets import Dataset, load_dataset, load_from_disk
 
 from neutts.phonemizers import BasePhonemizer
 
@@ -26,6 +26,8 @@ warnings.filterwarnings("ignore")
 
 ACRONYM = re.compile(r"(?:[a-zA-Z]\.){2,}")
 ACRONYM_NO_PERIOD = re.compile(r"(?:[A-Z]){2,}")
+DEFAULT_DATASET = "neuphonic/emilia-yodas-english-neucodec"
+DEFAULT_LANGUAGE = "en-us"
 
 
 def data_filter(sample):
@@ -49,7 +51,29 @@ def data_filter(sample):
     return True
 
 
-def preprocess_sample(sample, tokenizer, max_len, g2p):
+def normalize_phones(phones):
+    if isinstance(phones, list):
+        phones = " ".join(str(phone) for phone in phones)
+
+    return " ".join(str(phones).split())
+
+
+def get_phones(sample, g2p=None):
+    if sample.get("phones"):
+        return normalize_phones(sample["phones"])
+
+    text = sample.get("text")
+    phones = g2p.phonemize([text]) if g2p and text else None
+
+    # SAFE CHECK
+    if not phones or not phones[0]:
+        LOGGER.warning(f"⚠️ No phones for sample: {sample.get('__key__', '<unknown>')} text={text}")
+        return None
+
+    return normalize_phones(phones[0])
+
+
+def preprocess_sample(sample, tokenizer, max_len, g2p=None):
 
     # get special tokens
     speech_gen_start = tokenizer.convert_tokens_to_ids("<|SPEECH_GENERATION_START|>")
@@ -57,18 +81,10 @@ def preprocess_sample(sample, tokenizer, max_len, g2p):
 
     # unpack sample
     vq_codes = sample["codes"]
-    text = sample["text"]
 
-    # phonemize
-    phones = g2p.phonemize([text])
-
-    # SAFE CHECK
-    if not phones or not phones[0]:
-        LOGGER.warning(f"⚠️ Empty phonemization output for sample: {sample['__key__']} text={text}")
+    phones = get_phones(sample, g2p)
+    if not phones:
         return None
-
-    phones = phones[0].split()
-    phones = " ".join(phones)
 
     codes_str = "".join([f"<|speech_{i}|>" for i in vq_codes])
 
@@ -102,13 +118,15 @@ def preprocess_sample(sample, tokenizer, max_len, g2p):
     }
 
 
-def load_samples(num_samples):
+def load_samples(num_samples, name=DEFAULT_DATASET, split="train", from_disk=False):
+    if from_disk:
+        dataset = load_from_disk(name)
+        if isinstance(dataset, dict):
+            dataset = dataset[split]
+        return dataset.select(range(min(num_samples, len(dataset))))
+
     # streaming downloads only the part of the dataset that holds these rows
-    stream = load_dataset(
-        "neuphonic/emilia-yodas-english-neucodec",
-        split="train",
-        streaming=True,
-    )
+    stream = load_dataset(name, split=split, streaming=True)
     return Dataset.from_list(list(stream.take(num_samples)))
 
 
@@ -126,8 +144,22 @@ def main(config_fpath: str):
     tokenizer = AutoTokenizer.from_pretrained(restore_from)
     model = AutoModelForCausalLM.from_pretrained(restore_from, dtype="auto")
 
-    # the phonemizer that NeuTTS uses for inference, with the espeak-ng that neutts installs
-    g2p = BasePhonemizer("en-us")
+    dataset = load_samples(
+        config.get("num_samples", 2000),
+        name=config.get("dataset_name", DEFAULT_DATASET),
+        split=config.get("dataset_split", "train"),
+        from_disk=config.get("dataset_from_disk", False),
+    )
+
+    g2p = None
+    if "phones" not in dataset.column_names:
+        LOGGER.warning(
+            "Dataset has no `phones` column, so its text is phonemized now. "
+            "Run examples/phonemize_dataset.py once to do this before finetuning."
+        )
+        # the phonemizer that NeuTTS uses for inference, with the espeak-ng that neutts installs
+        g2p = BasePhonemizer(config.get("language", DEFAULT_LANGUAGE))
+
     partial_preprocess = partial(
         preprocess_sample,
         tokenizer=tokenizer,
@@ -135,10 +167,9 @@ def main(config_fpath: str):
         g2p=g2p,
     )
 
-    emilia_dataset = load_samples(config.get("num_samples", 2000))
-    emilia_dataset = emilia_dataset.filter(data_filter).map(
-        partial_preprocess, remove_columns=["text", "codes"]
-    )
+    if "text" in dataset.column_names:
+        dataset = dataset.filter(data_filter)
+    dataset = dataset.map(partial_preprocess, remove_columns=dataset.column_names)
 
     training_args = TrainingArguments(
         output_dir=checkpoints_dir,
@@ -162,7 +193,7 @@ def main(config_fpath: str):
         model=model,
         processing_class=tokenizer,
         args=training_args,
-        train_dataset=emilia_dataset,
+        train_dataset=dataset,
         data_collator=default_data_collator,
     )
     trainer.train()
