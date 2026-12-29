@@ -65,19 +65,19 @@ Error is the share of words that a speech recogniser hears wrongly, or of charac
 
 Medians over 43 Android phones in December 2026, NeuTTS Mini 1 at its default threads and Phonon 40M at two threads, as in Gradium's Android guide, and Kokoro-82M at two threads. Five short English sentences each. NeuTTS and Phonon ran as 8-bit models. Kokoro ran in full precision and makes each sentence or clause whole, so its first speech comes when one is finished.
 
-Measured with an earlier, larger audio decoder.
+Measured with an earlier 16M audio decoder; the released 10.7M decoder is smaller and measured as fast or faster.
 
 ## Choose a runtime
 
-| You want to… | Use | Models | Works on |
+| You want to… | Use | Model | Works on |
 |---|---|---|---|
-| [Add speech to a Python script or server](#python) | Python, `NeuTTSMini` | Mini 1 | macOS 13+ on Apple silicon, Linux x86-64 and ARM64 (glibc 2.28+), 64-bit Windows |
-| [Make a speech file from the terminal](#command-line) | The `neutts` tool, built from source | Mini 1 | macOS, Linux, Windows |
-| [Add speech to an iPhone or Mac app](#iphone-and-mac-apps) | Swift package, built from source | Mini 1 | iOS 16+, macOS 13+ on Apple silicon |
-| [Add speech to an Android app](#android) | Android library (AAR), built from source | Mini 1 | Android 7+, 64-bit ARM |
-| [Call it from C, C++ or another language](#c-and-c) | C library, built from source | Mini 1 | All of the above |
-| [Clone a voice on the device](#clone-a-voice) | Any of the above | Mini 1 | All of the above |
-| [Speak with emotion](#emotions) | PyTorch or llama.cpp, `NeuTTS2E` | NeuTTS-2E, a separate English model | macOS, Linux, Windows |
+| [Add speech to a Python script or server](#python) | Python, `NeuTTSMini` | NeuTTS Mini 1 | macOS 13+ on Apple silicon, Linux x86-64 and ARM64 (glibc 2.28+), 64-bit Windows |
+| [Make a speech file from the terminal](#command-line) | The `neutts` tool, built from source | NeuTTS Mini 1 | macOS, Linux, Windows |
+| [Add speech to an iPhone or Mac app](#iphone-and-mac-apps) | Swift package, built from source | NeuTTS Mini 1 | iOS 16+, macOS 13+ on Apple silicon |
+| [Add speech to an Android app](#android) | Android library (AAR), built from source | NeuTTS Mini 1 | Android 7+, 64-bit ARM |
+| [Call it from C, C++ or another language](#c-and-c) | C library, built from source | NeuTTS Mini 1 | All of the above |
+| [Clone a voice on the device](#clone-a-voice) | Any of the above | NeuTTS Mini 1 | All of the above |
+| [Speak with emotion](#emotions) | PyTorch or llama.cpp, `NeuTTS2E` | NeuTTS-2E | macOS, Linux, Windows |
 
 NeuTTS Mini 1 needs a processor with AVX2 on Intel and AMD (from 2013 and 2015). In Python on ARM Linux it needs Armv8.2 with the dot product and half-precision instructions, such as a Raspberry Pi 5 or AWS Graviton2.
 
