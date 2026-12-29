@@ -247,7 +247,7 @@ On Windows, add `-T ClangCL` to the first `cmake` command; the program is then `
    ```
 
 2. In Xcode, choose **File > Add Package Dependencies > Add Local** and pick the `runtime` folder. Add its `NeuTTS` library to your app.
-3. Add `Models` to the app target as a folder, not a group. It is about 200 MB, or 80 MB if you use `get_models.sh --cpu-only`. Credit `arthur.mtv`'s recording in your app, as [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) says.
+3. Add `Models` to the app target as a folder, not a group. It is about 200 MB, or 80 MB if you use `get_models.sh --cpu-only`. Credit `arthur.mtv`'s recording in your app: see [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md).
 4. Add this file:
 
 ```swift
@@ -328,7 +328,7 @@ The library has a C API, and the two files below connect it to Kotlin.
    scripts/get_models.sh --cpu-only models
    ```
 
-2. Copy `dist/android/neutts.aar` into `app/libs`. Copy the two `.gguf` files from `models`, and `../neutts/voices/arthur.mtv`, into `app/src/main/assets`. Credit `arthur.mtv`'s recording in your app, as [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md) says.
+2. Copy `dist/android/neutts.aar` into `app/libs`. Copy the two `.gguf` files from `models`, and `../neutts/voices/arthur.mtv`, into `app/src/main/assets`. Credit `arthur.mtv`'s recording in your app: see [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md).
 3. In `app/build.gradle.kts`:
 
    ```kotlin
@@ -588,7 +588,7 @@ To stream it, `pip install "neutts[all]"` (it adds llama.cpp and ONNX Runtime) a
 
 **Do I need a GPU?** No. NeuTTS Mini 1 is made for the processor in an ordinary phone or computer, and on Apple devices it also uses the Neural Engine.
 
-**Does it work offline?** Yes, once the model is on the device. Your text and audio stay on it. In Python, set `HF_HUB_OFFLINE=1` or pass the model's folder to skip the check for updates.
+**Does it work offline?** Yes, once the model is on the device. Your text and audio stay on it.
 
 **Does NeuTTS Mini 1 send anything?** Anonymous usage counts can be disabled with `NEUTTS_TELEMETRY=0`, set before the first model opens. See our [privacy policy](https://neuphonic.com/legal/privacy-policy).
 
@@ -642,6 +642,6 @@ pytest tests/
 
 Copyright 2025-2026 Neuphonic Limited.
 
-The code, NeuTTS Mini 1 and NeuTTS-Nano are free for research and non-commercial use, and for commercial use if you or your organisation has annual revenue under $1 million, under the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE). For anything else, [contact us](https://neuphonic.com/contact-us). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. NeuTTS Mini 1's model files include parts of [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), under Apache 2.0, and its stock voices are made from FLEURS (CC BY 4.0) and Mozilla Common Voice (CC0 1.0) recordings: see [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md) and [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md). The runtime's third-party code is listed in its [notices](https://github.com/neuphonic/neutts/blob/main/runtime/THIRD_PARTY_NOTICES.md), and the Python package's in [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md).
+The code, NeuTTS Mini 1 and NeuTTS-Nano are under the [NeuTTS Open License 1.1](https://github.com/neuphonic/neutts/blob/main/LICENSE). NeuTTS-Air and NeuTTS-2E are under Apache 2.0. NeuTTS Mini 1's model files include parts of [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base), under Apache 2.0, and its stock voices are made from FLEURS (CC BY 4.0) and Mozilla Common Voice (CC0 1.0) recordings: see [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md) and [VOICES.md](https://github.com/neuphonic/neutts/blob/main/neutts/voices/VOICES.md). The runtime's third-party code is listed in its [notices](https://github.com/neuphonic/neutts/blob/main/runtime/THIRD_PARTY_NOTICES.md), and the Python package's in [THIRD_PARTY_NOTICES.md](https://github.com/neuphonic/neutts/blob/main/THIRD_PARTY_NOTICES.md).
 
 Please don't use these models to deceive or harm people. Our only website is [neuphonic.com](https://neuphonic.com): sites such as neutts.com are not ours.

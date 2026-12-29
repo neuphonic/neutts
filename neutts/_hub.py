@@ -83,9 +83,11 @@ def _snapshot(repo, patterns, revision):
                 return folder
         except LocalEntryNotFoundError:
             pass
+    # Offline, newer huggingface_hub versions raise LocalEntryNotFoundError for a cached branch
+    # whose listing names files the cache lacks, such as the licence files.
     try:
         return snapshot_download(repo, allow_patterns=patterns, revision=revision)
-    except (ConnectionError, TransportError, HfHubHTTPError) as error:
+    except (ConnectionError, TransportError, HfHubHTTPError, LocalEntryNotFoundError) as error:
         if isinstance(error, HfHubHTTPError) and error.response.status_code < 500:
             raise
         try:
