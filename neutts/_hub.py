@@ -75,20 +75,22 @@ def _snapshot(repo, patterns, revision):
     # listing of a commit names every file), and neutts 2.0 caches hold no licence files.
     model_files = [name for name in patterns if name not in _LICENCES]
     if re.fullmatch("[0-9a-f]{40}", revision):  # a branch or a tag can move
-        try:
-            folder = snapshot_download(
-                repo, allow_patterns=model_files, revision=revision, local_files_only=True
-            )
-            if all(_on_disk(folder, name) for name in model_files):
-                return folder
-        except LocalEntryNotFoundError:
-            pass
+        folder = _cached(repo, model_files, revision)
+        if folder:
+            return folder
     # Offline, newer huggingface_hub versions raise LocalEntryNotFoundError for a cached branch
     # whose listing names files the cache lacks, such as the licence files.
     try:
         return snapshot_download(repo, allow_patterns=patterns, revision=revision)
     except (ConnectionError, TransportError, HfHubHTTPError, LocalEntryNotFoundError) as error:
         if isinstance(error, HfHubHTTPError) and error.response.status_code < 500:
+            # Hugging Face may refuse the licence files to a caller it lets see the commit.
+            # huggingface_hub writes the branch's ref before it downloads files, so the cache
+            # look-up finds the commit just resolved.
+            refused = error.response.status_code in (401, 403)
+            folder = refused and _cached(repo, model_files, revision)
+            if folder:
+                return folder
             raise
         try:
             return snapshot_download(
@@ -96,6 +98,20 @@ def _snapshot(repo, patterns, revision):
             )
         except LocalEntryNotFoundError:
             raise error from None
+
+
+def _cached(repo, model_files, revision):
+    """The local folder of `revision` if it holds every one of `model_files`, else None."""
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    try:
+        folder = snapshot_download(
+            repo, allow_patterns=model_files, revision=revision, local_files_only=True
+        )
+    except LocalEntryNotFoundError:
+        return None
+    return folder if all(_on_disk(folder, name) for name in model_files) else None
 
 
 def _on_disk(folder, pattern):

@@ -307,8 +307,9 @@ def test_a_cache_without_the_licence_files_opens_with_the_real_hub(monkeypatch, 
         huggingface_hub.errors.HfHubHTTPError(
             "down", response=types.SimpleNamespace(status_code=503, headers={}, request=None)
         ),
+        huggingface_hub.errors.LocalEntryNotFoundError("listing names a missing file"),
     ],
-    ids=["offline mode", "no network", "hub down"],
+    ids=["offline mode", "no network", "hub down", "offline listing"],
 )
 def test_without_a_connection_the_cached_files_are_used(monkeypatch, error, cached):
     def snapshot_download(repo, allow_patterns, revision, local_files_only=False):
@@ -325,6 +326,22 @@ def test_without_a_connection_the_cached_files_are_used(monkeypatch, error, cach
     else:
         with pytest.raises(type(error), match=str(error)):
             _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], False)
+
+
+def test_a_refused_download_does_not_stop_a_cached_branch(monkeypatch, tmp_path):
+    def snapshot_download(repo, allow_patterns, revision, local_files_only=False):
+        if not local_files_only:
+            response = types.SimpleNamespace(status_code=401, headers={}, request=None)
+            raise huggingface_hub.errors.HfHubHTTPError("licence refused", response=response)
+        return str(tmp_path)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", snapshot_download)
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: None)
+    (tmp_path / "config.json").touch()
+    with pytest.raises(PermissionError):  # a.gguf is missing
+        _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], False, "main")
+    (tmp_path / "a.gguf").touch()
+    assert _hub.download("neuphonic/neutts-mini-1", ["a.gguf"], False, "main") == str(tmp_path)
 
 
 def test_no_core_ml_off_a_mac(monkeypatch):
