@@ -79,6 +79,20 @@ python -m examples.basic_example \
 
 Since the onnx codec is decoder-only, this requires the pre-encoded reference (e.g. `samples/jo.pt`) to already exist alongside the wav.
 
+### Offline Usage
+
+`NeuTTS` also takes folders that hold the files of a model's Hugging Face repo, for both the backbone and the codec:
+
+```python
+tts = NeuTTS(
+    backbone_repo="/path/to/neutts-nano",
+    codec_repo="/path/to/neucodec-onnx-decoder",
+    language="en-us",
+)
+```
+
+A folder with a GGUF file needs the path of the file itself. The PyTorch codecs also load an encoder by name (`facebook/w2v-bert-2.0` for NeuCodec, `ntu-spml/distilhubert` for Distill-NeuCodec), which has to be in the Hugging Face cache already. The ONNX decoders need nothing else, but they can't encode a reference. Set `HF_HUB_OFFLINE=1` to stop any check for updates.
+
 ### Streaming Support
 
 To stream the model output in chunks, try out the `basic_streaming_example.py` example. Streaming uses the GGUF backbones. Install `neutts[all]` and `pyaudio` to run this example. `pyaudio` needs the PortAudio library on macOS and Linux:
