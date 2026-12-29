@@ -65,8 +65,26 @@ Measured with an earlier 16M audio decoder; the released 10.7M decoder is smalle
 | [Call it from C, C++ or another language](#c-and-c) | C library, built from source | Mini 1 | All of the above |
 | [Clone a voice on the device](#clone-a-voice) | Any of the above | Mini 1 | All of the above |
 | [Speak with emotion](#emotions) | PyTorch or llama.cpp, `NeuTTS2E` | 2E | macOS, Linux, Windows |
+| Run Mini 1 with no native binary (experimental) | Python, `NeuTTSMiniOnnx` | Mini 1 | Anywhere ONNX Runtime runs |
 
 NeuTTS Mini 1 needs a processor with AVX2 on Intel and AMD (from 2013 and 2015). In Python on ARM Linux it needs Armv8.2 with the dot product and half-precision instructions, such as a Raspberry Pi 5 or AWS Graviton2.
+
+### ONNX Runtime backend (experimental)
+
+`NeuTTSMiniOnnx` runs Mini 1 purely on [ONNX Runtime](https://onnxruntime.ai) graphs exported from the GGUF weights — no native engine, no PyTorch at inference. Verified against the native engine (decoder SNR 37.5 dB, free-running generation corr 0.993; residual is Q8 dequantization noise). It is currently much slower than the native engine (RTF ~3 vs ~0.13) because the stateless step graph copies KV state every step; treat it as a portability/packaging option, not a performance one. Word timings and voice cloning are not wired up yet; `.mtv` voices made with the native engine play back normally.
+
+```sh
+pip install "neutts[onnx-mini]"
+# one-time: export graphs from the gated GGUFs (needs torch + gguf)
+python tools/export_onnx.py --gguf-dir models/neutts --out models/neutts_onnx
+```
+
+```python
+from neutts import NeuTTSMiniOnnx
+
+tts = NeuTTSMiniOnnx("models/neutts_onnx")
+wav = tts.infer("Hello from ONNX.", speaker="amelia")
+```
 
 ## Models
 

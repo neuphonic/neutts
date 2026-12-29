@@ -1,0 +1,8 @@
+[flake8]
+# Mirrors the pre-commit flake8 args (black line-length 100).
+max-line-length = 100
+ignore = E203, W503
+# Generated from upstream english_tables.inc by tools/onnx_export/gen_tables.py;
+# long regex literals are data, not code style.
+per-file-ignores =
+    neutts/_onnx_tables.py: E501

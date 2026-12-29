@@ -63,7 +63,10 @@ watermark = [
 ]
 llama = ["neutts[torch]", "llama-cpp-python", "gguf"]
 onnx = ["neutts[torch]", "onnxruntime"]
-all = ["neutts[llama,onnx]"]
+# NeuTTSMiniOnnx (experimental ONNX backend; inference needs no torch).
+# Exporting graphs additionally needs torch + gguf (see tools/export_onnx.py).
+onnx-mini = ["onnxruntime", "sentencepiece"]
+all = ["neutts[llama,onnx,onnx-mini]"]
 # For examples/finetune.py
 finetune = [
     "neutts[torch]",
