@@ -197,7 +197,7 @@ Options when you open the model, as in `NeuTTSMini(seed=0)`:
 
 | Option | What it does |
 |---|---|
-| `language="en-GB"` | Reads numbers, dates and times the British way. The voice's accent stays the same. A call can also take `language`, as in the last example. |
+| `language="en-GB"` | Reads numbers, dates and times the British way. In Python, `en-AU`, `en-IE`, `en-IN`, `en-NZ` and `en-ZA` use the same readings. Other English regions use American readings, with a warning unless you pass `en` or `en-US`. The voice's accent stays the same. A call can also take `language`, as in the last example. |
 | `seed=0` | Uses the same random seed for every call. |
 | `n_threads=4` | Sets the number of threads. By default it picks a good number for the computer. |
 | `neural_engine="off"` | On a Mac, uses the processor only and skips the extra download. |

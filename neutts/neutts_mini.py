@@ -127,9 +127,10 @@ class NeuTTSMini:
             audio decoder is one of them). A repo is downloaded once, with your Hugging Face token;
             without one, you are asked for it at a terminal.
         language (str): Language of the text, e.g. "en". "en-GB" reads numbers, dates and times the
-            British way, "en" the American way. "ja" needs a dictionary (107 MB): from a repo it
-            is downloaded the first time you use "ja"; a local folder needs it in its folder
-            `japanese`.
+            British way, as do "en-AU", "en-IE", "en-IN", "en-NZ" and "en-ZA". "en" and "en-US"
+            use American readings. The voice's accent stays the same. "ja" needs a dictionary
+            (107 MB): from a repo it is downloaded the first time you use "ja"; a local folder
+            needs it in its folder `japanese`.
         seed (int | None): Pins every call. None: each call draws a fresh seed and prints it.
         n_threads (int): CPU threads. 0 picks a good number for this machine.
         neural_engine (str): On an M2 or newer with macOS 14, the model's Core ML versions, which
@@ -497,14 +498,24 @@ class NeuTTSMini:
                 "folder `japanese` of huggingface.co/neuphonic/neutts-mini-1 there"
             )
 
-    def _check_language(self, language):
+    def _check_language(self, language, stacklevel=3):
         code = _runtime.c_text(language)
         if _base(language) == "ja":
             self._find_japanese()
         with _Turn(self):
-            if self._lib.neutts_supports_language(self._model, code):
-                return language
-        raise ValueError(f"Unsupported language '{language}'.")
+            if not self._lib.neutts_supports_language(self._model, code):
+                raise ValueError(f"Unsupported language '{language}'.")
+
+        # The runtime has two English normalisers and only selects the British one for en-GB.
+        locale = language.replace("_", "-").lower()
+        if locale in {"en-au", "en-ie", "en-in", "en-nz", "en-za"}:
+            return "en-GB"
+        if locale.startswith("en-") and locale not in {"en-us", "en-gb"}:
+            warnings.warn(
+                f"No regional reading for '{language}': using American numbers, dates and times.",
+                stacklevel=stacklevel,
+            )
+        return language
 
     def _speaker(self, speaker, language, stacklevel):
         if speaker is None:
@@ -547,7 +558,9 @@ class NeuTTSMini:
 
     def _request(self, text, speaker, language, stacklevel=3):
         text = _runtime.c_text(text)
-        language = self.language if language is None else self._check_language(language)
+        language = (
+            self.language if language is None else self._check_language(language, stacklevel + 1)
+        )
         speaker = self._speaker(speaker, language, stacklevel + 1)
         return speaker, text, language.encode(), self._call_seed()
 
