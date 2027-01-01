@@ -378,6 +378,31 @@ def test_japanese_voices(japanese, speaker):
     assert len(japanese.infer("Testing.", speaker=speaker)) > 0
 
 
+@pytest.fixture
+def language_checker():
+    lib = types.SimpleNamespace(neutts_supports_language=lambda model, code: code != b"af")
+    tts = types.SimpleNamespace(_model=True, _lock=threading.Lock(), _lib=lib)
+    return lambda language: NeuTTSMini._check_language(tts, language)
+
+
+@pytest.mark.parametrize("language", ["en-ZA", "en-AU", "en-NZ", "en-IE", "en-IN", "EN_au"])
+def test_day_first_english_readings(language_checker, language):
+    assert language_checker(language) == "en-GB"
+
+
+@pytest.mark.parametrize("language", ["en", "en-US", "en-GB", "en_gb", "fr-FR"])
+def test_existing_readings(language_checker, language, recwarn):
+    assert language_checker(language) == language
+    assert not recwarn
+
+
+def test_unknown_english_region_warns(language_checker):
+    with pytest.warns(UserWarning, match="en-SC.*American"):
+        assert language_checker("en-SC") == "en-SC"
+    with pytest.raises(ValueError, match="Unsupported language"):
+        language_checker("af")
+
+
 @needs_model
 @pytest.mark.parametrize(
     "language,text", [("de", "Guten Tag."), ("fr", "Bonjour."), ("ko", "안녕하세요.")]
